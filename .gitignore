@@ -15,3 +15,14 @@ docs/_fragments/
 .venv/
 .idea/
 .vscode/
+
+# vendor firmware / manuals / big toolchains (never committed)
+*.atk
+*.bin
+*.exe
+*.zip
+tools/blutter/
+tools/jadx/
+tools/re/
+tools/re2/
+tools/lead/

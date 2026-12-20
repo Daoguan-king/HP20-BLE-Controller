@@ -70,6 +70,8 @@ class TestSimCommands(unittest.TestCase):
 
     def test_ble_name_roundtrip(self):
         self.core.handle(req(hc.CMD_SET_NAME, hc.build_name_payload("MY-HP20")))
+        # 0x09 是两阶段（固件 0x18976）：第一次不回帧，第二次才回名
+        self.assertEqual(self.core.handle(req(hc.CMD_GET_NAME)), [])
         frame = framing.parse_frame(self.core.handle(req(hc.CMD_GET_NAME))[0])
         self.assertEqual(hc.decode_name(frame.payload), "MY-HP20")
 
@@ -295,7 +297,8 @@ class TestSimEndToEnd(unittest.IsolatedAsyncioTestCase):
         tx = sum(1 for d, _ in frames if d == "TX")
         rx = sum(1 for d, _ in frames if d == "RX")
         self.assertGreater(tx, 8)
-        self.assertEqual(rx, tx, "模拟设备对每个请求恰好回一帧")
+        # 唯一例外：0x09 阶段 1 固件不回帧（0x18976），模拟设备照做 → RX 比 TX 少一帧
+        self.assertEqual(rx, tx - 1, "除 0x09 阶段 1 外，每个请求回一帧")
         self.assertEqual(device.stats.timeouts, 0)
         self.assertEqual(device.stats.empty_acks, 0)
 

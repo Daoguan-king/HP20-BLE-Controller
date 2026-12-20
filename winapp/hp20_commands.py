@@ -94,8 +94,14 @@ def format_timer(w2: int) -> str:
 
 
 # 识别判据：payload 前两字节 == 09 02（帧头不可信，实测 FF FF）
+# 固件事实（0x245B0-0x245C6）：应答 SOF 恒 0xDF；设备头 cmd==0 回 FF FF，其余回 09 02。
 IDENT_PAYLOAD = Proto.IDENT_PAYLOAD
 ACK_MIN_PAYLOAD = Proto.ACK_MIN_PAYLOAD
+# 写命令的应答 payload 恒 1 字节状态码（0x25B1A/0x3D88A/0x3EDE2/0x18B14 写 1，其余写 0）：
+# 0 = 成功，1 = 长度/参数错误。判断成功不能只看"有没有应答"。
+ACK_OK = 0
+WRITE_CMDS = frozenset((CMD_SET_THERMOSTAT, CMD_SET_PREHEAT, CMD_SET_REFLOW,
+                        CMD_SET_NAME, CMD_SET_REPAIR))
 
 # ------------------------------------------------------------------ 时序
 PROTOCOL_TIMEOUT_S = Proto.PROTOCOL_TIMEOUT_S   # 文档值（反汇编 0x3E8），仅作对照
@@ -107,6 +113,7 @@ POST_CONNECT_DELAY_S = Proto.POST_CONNECT_DELAY_S
 RECONNECT_BACKOFF_S = Proto.RECONNECT_BACKOFF_S
 RECONNECT_MAX_ATTEMPTS = Proto.RECONNECT_MAX_ATTEMPTS
 NAME_LEN = Proto.NAME_LEN
+NAME_STAGE_DELAY_S = Proto.NAME_STAGE_DELAY_S
 
 # ------------------------------------------------------------------ 字段标签（UI）
 REFLOW_LABELS: tuple[tuple[str, str], ...] = (
@@ -225,6 +232,11 @@ def frame_set_thermostat(index: int, temp_c: int,
                          dev_id: int = DEV_ID, family: int = FAMILY) -> bytes:
     if not 0 <= int(index) <= TARGET_INDEX:
         raise ValueError(f"index 必须在 0..{TARGET_INDEX}: {index}")
+    if int(index) == STOP_CHANNEL:
+        # 固件事实（0x258F8-0x258FE）：0x03 的 index==3 直接跳到成功出口，是**空操作**。
+        # 真机实测也印证：没有 T4 预设存储（0x04 的第 4 个元素非维修模式恒 0）。
+        raise ValueError(
+            "固件对 index=3 是空操作（0x258FC）；停热请用 0x05[3]，改目标请用 index=4")
     return build_frame(CMD_SET_THERMOSTAT, bytes((int(index),)) + pack_i16(temp_c),
                        dev_id=dev_id, family=family)
 
@@ -262,6 +274,31 @@ def frame_set_reflow(values: Sequence[int],
 
 def frame_get_reflow(dev_id: int = DEV_ID, family: int = FAMILY) -> bytes:
     return build_frame(CMD_GET_REFLOW, b"", dev_id=dev_id, family=family)
+
+
+# ------------------------------------------------------------------ 回流焊的电源前提
+# 固件/更新日志（V1.7 2026.07.17）：功率设置 <100W 时进回流焊直接触发"电源功率过低"，
+# <140W 只给友情提示，且回流阶段有"10 分钟达不到目标温度即加热超时保护"（无 UI）。
+# 功率设置值就是实时帧 payload[2]（固件 0x2512C：配置项，不是测量值）。
+REFLOW_POWER_MIN_W = 100
+REFLOW_POWER_WARN_W = 140
+
+
+def reflow_power_gate(power_setting_w: int | None) -> tuple[bool, str]:
+    """写回流曲线前的电源前提检查。返回 (是否允许, 提示语)。
+
+    power_setting_w 为 None（尚未收到状态帧）时不拦截，只提示未知。
+    """
+    if power_setting_w is None:
+        return True, ""
+    watts = int(power_setting_w)
+    if watts < REFLOW_POWER_MIN_W:
+        return False, (f"功率设置为 {watts}W，低于 {REFLOW_POWER_MIN_W}W："
+                       f"设备会直接触发「电源功率过低」并拒绝回流焊")
+    if watts < REFLOW_POWER_WARN_W:
+        return True, (f"功率设置为 {watts}W（<{REFLOW_POWER_WARN_W}W）：官方建议 140W 及以上；"
+                      f"功率不足会影响焊接效果，且 10 分钟达不到目标温度会触发加热超时保护")
+    return True, ""
 
 
 # 停止加热的两条实测路径：
@@ -353,17 +390,17 @@ MODE_SLOT_NAMES = {
 }
 
 # ------------------------------------------------------------------ 不加热判据
-# 实测：设备在待机/设置界面仍会把 payload[5] 报成 0x02，功率字段也可能是残留值，
-# 所以**不能只看 [5]**；mode 才是「当前界面/工作模式」的真值。[5]==0x00 也一律算不加热。
+# 固件事实（V1.8，0x3CF4C / 0x3D182）：payload[5] 是**硬编码常量 2**，不承载任何状态
+# （"待机也报 0x02"就是因为它根本不随状态变）。所以判据只能是 mode；
+# 功率字段同样可能是残留值，展示/记录时统一用 effective_power() 归零。
 NON_HEATING_MODES = (MODE_IDLE, MODE_SETTING, MODE_MAIN)
 
 
 def is_heating(status: "RealtimeStatus | None") -> bool:
-    """设备当前是否在加热（主界面 / CSV / 图表统一的唯一判据）。"""
+    """设备当前是否在加热（主界面 / CSV / 图表统一的唯一判据）：只看 mode。"""
     if status is None:
         return False
-    return (status.effective_mode not in NON_HEATING_MODES
-            and status.output_state_raw != 0x00)
+    return status.effective_mode not in NON_HEATING_MODES
 
 
 def effective_power(status: "RealtimeStatus | None") -> int:
@@ -378,7 +415,7 @@ class RealtimeStatus:
     current_temp: int        # payload[0:2] i16 —— 实测真实温度 ℃
     supply_power_w: int      # payload[2] —— **供电功率 W**（实测 65 / 140，随电源变化）
     input_voltage_raw: int   # payload[3:5] i16 —— **输入电压 ×0.1V**（200=20.0V / 278=27.8V）
-    output_state_raw: int    # payload[5] —— **输出状态**：0x00 待机 / 0x02 加热模式运行中
+    output_state_raw: int    # payload[5] —— **协议常量**：固件硬编码 2（0x3CF4C/0x3D182），不表示状态
                              # （保温、功率 0W 时实测也是 0x02，所以它表示"模式在跑"而非"正在出功率"）
     output_power_w: int      # payload[6] —— **当前输出功率 W**
     target_temp: int         # W1 & 0x3FF
@@ -486,6 +523,9 @@ class RealtimeStatus:
             return "回流焊运行中"
         if mode == MODE_REPAIR:
             return "维修模式运行中"
+        if int(self.output_power_w) == 0:
+            # 固件 mode=2 只表示「所选工作模式」，功率才是"是否真在出力"（0x1FFF8728+0x1c）
+            return "加热模式（当前 0W）"
         return "加热模式运行中"
 
     @property

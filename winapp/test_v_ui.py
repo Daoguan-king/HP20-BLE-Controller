@@ -34,10 +34,16 @@ class TestIsHeating(unittest.TestCase):
         for mode in (hc.MODE_REFLOW, hc.MODE_HEATING, hc.MODE_REPAIR):
             self.assertTrue(hc.is_heating(status(mode=mode, state=0x02)), mode)
 
-    def test_state_byte_zero_means_not_heating(self):
-        st = status(mode=hc.MODE_HEATING, state=0x00)
-        self.assertFalse(hc.is_heating(st))
-        self.assertEqual(st.output_state_text, "待机")
+    def test_state_byte_does_not_decide(self):
+        """固件 0x3CF4C/0x3D182：payload[5] 是硬编码常量 2，判是否加热只看 mode。
+
+        旧实现把 [5]==0x00 当"不加热"，那是对真机行为的误读（真机从不发 0x00）。
+        """
+        st = status(mode=hc.MODE_HEATING, state=0x00, output=45)
+        self.assertTrue(hc.is_heating(st))
+        self.assertEqual(st.output_state_text, "加热模式运行中")
+        st_zero = status(mode=hc.MODE_HEATING, state=0x02, output=0)
+        self.assertEqual(st_zero.output_state_text, "加热模式（当前 0W）")
 
     def test_none_is_not_heating(self):
         self.assertFalse(hc.is_heating(None))

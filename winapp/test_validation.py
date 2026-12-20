@@ -91,8 +91,10 @@ class TestDeviceLayerUsesFrameBuilders(ValidationCase):
         await self.device.read_reflow()
         await self.device.read_repair()
         await self.device.read_name()
+        # 0x09 是两阶段（固件 0x18976）：阶段 1 只写不等、阶段 2 才等应答 → 同一帧发两次
         self.assertEqual(self.writes(), [hc.frame_get_thermostat(), hc.frame_get_reflow(),
-                                         hc.frame_get_repair(), hc.frame_get_name()])
+                                         hc.frame_get_repair(), hc.frame_get_name(),
+                                         hc.frame_get_name()])
 
     async def test_custom_dev_id_and_family_used(self):
         dev = Hp20Device(self.transport, dev_id=0x09, family=0x02, timeout=0.3,

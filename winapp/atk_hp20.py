@@ -32,8 +32,9 @@ import chart_export
 import framediag
 import framing
 import hp20_commands as hc
-from connection import (EVT_STAGE, NOT_BROADCAST_HINT, ConnectEvent,
-                        ConnectionManager, pick_unique_candidate)
+from connection import (EVT_STAGE, NOT_BROADCAST_HINT, STATE_CONNECTING,
+                        STATE_RECONNECTING, ConnectEvent, ConnectionManager,
+                        pick_unique_candidate)
 from hp20_device import DeviceInfo, Hp20Device
 from logs import (CsvRecorder, FrameLogger, default_logs_dir, legacy_logs_hint,
                   make_recorder)
@@ -185,6 +186,17 @@ async def _wait_first_status(device: Hp20Device, timeout: float = 6.0):
     return None
 
 
+def _last_frame_of_cmd(log: list[bytes], cmd: int) -> bytes:
+    """从 RX 日志里取最后一条指定 cmd 的帧（解析不了的就跳过）。"""
+    for raw in reversed(log):
+        try:
+            if framing.parse_frame(raw).cmd == cmd:
+                return raw
+        except ValueError:
+            continue
+    return b""
+
+
 async def _probe_async(opts, transport=None, emit=print,
                      status_timeout: float = 6.0) -> int:
     """无 GUI 的真机只读自检：连接 → 识别 → 读四类参数 → 打印一帧状态 → 退出。
@@ -251,10 +263,12 @@ async def _probe_async(opts, transport=None, emit=print,
         emit(f"设备名：{dev_name!r}")
         ok &= dev_name is not None
         status = await _wait_first_status(device, status_timeout)
+        # 说明：状态可能来自已缓存的上一帧（轮询在 read_name 之前就已到），
+        # 所以不能拿"最后一条 RX"当状态帧 —— 必须是最后一条 cmd==0x0A 的帧。
         if status is None:
             emit(f"状态帧：{status_timeout:g}s 内没收到（轮询未生效？）")
             return 1
-        raw = rx[-1] if rx else b""
+        raw = _last_frame_of_cmd(rx, hc.CMD_REALTIME)
         emit(f"状态帧：RX {framing.to_hex(raw)} => {status.summary()}")
         emit("（本命令只读：只发 0x00/0x04/0x07/0x0C/0x09/0x0A，不写任何参数）")
         emit(f"总耗时：{time.monotonic() - started:.1f}s")
@@ -954,8 +968,19 @@ class Hp20App:
             self._connecting = False
         else:
             self._reset_power_display()     # 没有数据就不该留着上一次的占比
+            self._reset_readout_display()   # 断线后不许留着上一帧的温度/模式（会误判还在加热）
         self.link_var.set(text)
         self._refresh_buttons()
+
+    def _reset_readout_display(self) -> None:
+        """断开/掉线后把一切读数复位，避免把上一帧当成"设备还热着"。"""
+        self.cur_var.set("--.-")
+        self.tgt_var.set("--.-")
+        self.mode_var.set("未连接")
+        self.diag_var.set("无数据（未连接）")
+        self.heat_var.set("当前: 未连接")
+        self.reflow_var.set("当前 -- / W2=----")
+        self.repair_state_var.set("当前 --")
 
     def _reset_power_display(self) -> None:
         """进度条归零（无数据/断开时用），避免把上一帧的占比留在界面上。"""
@@ -1331,7 +1356,9 @@ class Hp20App:
 
     def _apply_scan(self, results: list[ScanResult]) -> None:
         self.scan_btn.configure(state="normal")
-        self._connecting = False
+        # 不在这里改 _connecting：扫描只是连接流程中的一段，清掉它会让"连接"按钮在
+        # 自动连接/重扫连接仍在跑时变回可点 → 连点就产生两套连接循环（HP-05）。
+        # 连接态的唯一真源是 ConnectionManager.state（见 _connect_busy）。
         self._refresh_buttons()
         self.scan_results = list(results)
         labels = [r.label() for r in self.scan_results]
@@ -1350,6 +1377,12 @@ class Hp20App:
             return ScanResult(self.opts.address, "(手动地址)", None, "ble")
         return None
 
+    def _connect_busy(self) -> bool:
+        """是否已有连接流程在跑（UI 标志或 ConnectionManager 的三段式状态）。"""
+        if self._connecting:
+            return True
+        return getattr(self.conn, "state", None) in (STATE_CONNECTING, STATE_RECONNECTING)
+
     def _on_connect(self) -> None:
         if self._connecting and not self.connected:
             self._on_cancel_connect()      # 按钮此刻就是「取消连接」
@@ -1365,6 +1398,11 @@ class Hp20App:
         self._submit(self.conn.connect, target, label="连接", event="connect_done")
 
     def _on_rescan_connect(self) -> None:
+        if self._connect_busy():
+            self._set_tip("已有连接任务在进行，请先等待或点「取消连接」", warn=True)
+            return
+        self._connecting = True                 # 立刻反映到按钮（取消连接）
+        self._refresh_buttons()
         self._submit(self._rescan_connect_job, label="重新扫描并连接",
                      event="connect_done")
 
@@ -1404,6 +1442,11 @@ class Hp20App:
         self._submit(self.device.identify, label="重新识别")
 
     def _auto_connect(self) -> None:
+        if self._connect_busy():
+            self._set_tip("已有连接任务在进行，跳过自动连接")
+            return
+        self._connecting = True
+        self._refresh_buttons()
         self._submit(self._auto_connect_job, label="自动连接", event="connect_done")
 
     async def _auto_connect_job(self) -> bool:
@@ -1481,7 +1524,7 @@ class Hp20App:
         channel = int(self.channel_var.get())
         target = None
         if self.custom_target_var.get():
-            target = self._int_or_none(self.target_var, "自定义目标温度")
+            target = self._temp_value(self.target_var, "target", "自定义目标温度")
             if target is None:
                 return
         label = (f"开始加热 T{channel + 1} @ {target}℃（自定义）" if target is not None
@@ -1489,14 +1532,20 @@ class Hp20App:
         self._submit(self.device.start_heating, channel, target, label=label,
                      on_done=self._on_heating_sent)
 
-    def _on_heating_sent(self, ok) -> None:
+    def _on_heating_sent(self, result) -> None:
         """开始加热下发之后的提示：命令成功 ≠ 设备真的开始加热。
 
         设备停在待机/设置界面时，目标温度会被写进设备，但不一定会开始加热 ——
         这时不能报「成功」，否则用户以为在加热而实际没动。
+        另外 0x05 与 0x03 是两步：第二步失败时设备**已经在按挡位预设加热**，
+        必须如实说「已开始，只是自定义目标没下发」，不能笼统报失败（HP-03）。
         """
-        if ok is False:
-            self._set_tip("开始加热: 失败/无应答")
+        if not result:
+            reason = getattr(result, "message", "") or "失败/无应答"
+            self._set_tip(f"开始加热: {reason}")
+            return
+        if getattr(result, "partial", False):
+            self._set_tip(f"开始加热: {result.message}", warn=True)
             return
         status = self.device.status
         if not hc.is_heating(status):
@@ -1517,6 +1566,15 @@ class Hp20App:
         if not ok:
             self.tip_var.set(msg)          # 8 个值必须全合法，缺一个就整条不发
             return
+        # 固件/更新日志 V1.7：功率设置 <100W 设备直接触发「电源功率过低」拒绝回流；
+        # <140W 只提示。功率设置值 = 实时帧 payload[2]（配置项，不是测量值）。
+        power = None if self._last_status is None else self._last_status.supply_power_w
+        allowed, power_msg = hc.reflow_power_gate(power)
+        if not allowed:
+            self.tip_var.set(power_msg)
+            return
+        if power_msg:
+            self.tip_var.set(power_msg)    # 不拦，只提醒
         self._submit(self.device.write_reflow, values, label="写回流曲线")
 
     # ------------------------------------------------------------ 重置默认参数

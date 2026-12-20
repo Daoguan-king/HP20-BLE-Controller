@@ -185,7 +185,7 @@ class TestPinFromConsole(ConsoleCase):
     def test_double_click_pins_the_clicked_line(self):
         self.app.notebook.select(self.app.raw_tab)
         self.root.update()
-        tx = hc.frame_set_thermostat(3, 70)
+        tx = hc.frame_set_thermostat(2, 70)      # index=3 固件是空操作（0x258FC），测试用合法 index
         self.log_frame("TX", tx)
         number = self.last_content_line()
         bbox = self.app.raw_text.bbox(f"{number}.0")

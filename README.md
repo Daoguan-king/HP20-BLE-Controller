@@ -50,6 +50,7 @@ Runs tests and the self test first, then packages with PyInstaller into `dist\`
 
 - `docs/hp20_protocol.md` — protocol spec (frame layout, commands, status fields, timing) — Chinese
 - `docs/DELIVERY-zh.md` — full delivery notes: verified behaviour, known limitations, troubleshooting — Chinese
+- `docs/fw-protocol-truth.md` — device-side protocol truth from analysis of the official V1.8 firmware (commands, reply header, fields, timing) — Chinese
 - `protocol/*.json` — machine-readable command / field tables
 
 ## Status fields (summary)
@@ -57,12 +58,24 @@ Runs tests and the self test first, then packages with PyInstaller into `dist\`
 | Offset | Meaning |
 |---|---|
 | `[0:2]` | current temperature (i16, ℃) |
-| `[2]` | supply power (W) |
+| `[2]` | power **setpoint** (configuration value, not a measurement) |
 | `[3:5]` | input voltage ×0.1 V |
-| `[5]` | output state (`0x00` idle / `0x02` heating-mode running) |
+| `[5]` | protocol constant `0x02` (hard-coded in firmware, not a state bit) |
 | `[6]` | output power (W) |
-| `W1=[7:9]` | `&0x3FF` target ℃; `>>10&3` channel; `>>12&7` mode (0 idle / 1 reflow / 2 heat / 3 setup / 4 repair / 8 home) |
-| `W2=[9:11]` | heating timer, **base-64 packed MM:SS** (each minute = 64 units); `0x29BF` = timer off |
+| `W1=[7:9]` | `&0x3FF` target ℃; `>>10&3` channel/stage; `>>12&7` mode (0 idle / 1 reflow / 2 heat / 3 setup / 4 repair; the firmware never produces 8); bit15 always 0 |
+| `W2=[9:11]` | heating timer `(T/60)<<6 \| (T%60)` (each minute = 64 units); bit13 = boolean flag, bit14 = ℃/℉; for `T≥9999` SS is forced to 0x3F → `0x29BF` (overflow, equivalent to "off") |
+
+## December 2026: revised against the official V1.8 firmware
+
+After obtaining the official V1.8 firmware we analysed it (see `docs/fw-protocol-truth.md`) and corrected what had been guessed from device behaviour:
+
+- Write replies are a 1-byte status (0 = OK / 1 = failure); the app now checks it instead of just "a frame arrived";
+- Reading the device name `0x09` is **two-stage**: the first call only triggers the AT command and gets no reply, the second returns the 20 bytes;
+- `0x03 index=3` is a no-op in firmware and is no longer sent; target temperature uses index=4 only;
+- Starting heating (0x05 channel + 0x03 custom target) is now **one compound transaction**: a concurrent "stop" is busy-rejected, so a stop can no longer be undone by the trailing 0x03; a failed custom target is reported as "heating at the channel preset, custom target not applied" instead of a plain failure;
+- Reflow writes check the power precondition (<100 W refused, <140 W warned);
+- Readouts are cleared on disconnect; only one connect flow can run at a time (ConnectionManager is the single source of truth);
+- Status fields corrected per firmware: `[2]` is a power setpoint, `[5]` is a protocol constant, mode 8 does not exist, `0x29BF` is a timer overflow.
 
 ## License
 

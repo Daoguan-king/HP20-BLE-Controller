@@ -38,6 +38,7 @@ class Hp20SimCore:
         self.reflow = [150, 120, 180, 90, 260, 60, 80, 300]
         self.repair = [100, 120, 80, 120, 80, 120, 260, 120]
         self.name = "HP20"
+        self._name_query_pending = False      # 0x09 两阶段：第一次不回帧（固件 0x18976）
         self.mode = hc.MODE_IDLE                      # 0 待机 / 2 加热模式
         self.channel = 0                              # 挡位 T1..T4
         self.heating = False
@@ -135,6 +136,13 @@ class Hp20SimCore:
         if cmd == hc.CMD_GET_REPAIR:
             return [hc.response_frame(cmd, hc.pack_u16(self.repair))]
         if cmd == hc.CMD_GET_NAME:
+            # 固件事实（0x18976-0x189A0）：0x09 是两阶段 —— 第 1 次只把 AT+CBN 转给模组并置
+            # no_reply（**不回帧**），第 2 次才把 "CBN+..." 解析成 20 字节名回帧。模拟设备必须照做，
+            # 否则上位机"单发一次"在模拟器上永远通过、真机永远超时。
+            if not self._name_query_pending:
+                self._name_query_pending = True
+                return []
+            self._name_query_pending = False
             return [hc.response_frame(cmd, self.name.encode("ascii", "replace") + b"\x00")]
         if cmd == hc.CMD_SET_THERMOSTAT:
             parsed = hc.parse_set_thermostat(p)      # 与 frame_set_thermostat 同一份布局

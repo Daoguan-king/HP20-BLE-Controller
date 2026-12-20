@@ -10,7 +10,7 @@ python winapp\atk_hp20.py --sim                          # 模拟设备，无硬
 python winapp\atk_hp20.py --selftest                     # 非 GUI 端到端自检（44 项）
 python -m unittest discover -s winapp -p "test_*.py"     # 232 项单元测试
 ```
-捆绑 Python：`C:\Users\Administrator\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe`（已装 bleak）
+Python 3.12+（需 `pip install bleak`）
 
 ## 2. 协议（全部经真机确认）
 | 项 | 值 |
@@ -198,7 +198,7 @@ def timer_text(w2):
 
 脚本做七件事，任一步失败即中止（不会产出“看起来成功”的 exe）：
 
-1. 选解释器（默认优先 DSH 捆绑 Python，因为它带 bleak；PATH 里的 3.14 没有 bleak）
+1. 选解释器（用带 bleak 的 Python）
 2. 依赖检查：bleak 必须存在（缺了直接报错，否则打出来的 exe 扫不到设备）；PyInstaller 缺则自动装，失败重试一次
 3. unittest 全绿才继续（当前 416 项）
 4. --selftest 44/44 才继续

@@ -16,7 +16,7 @@ class TestThermostatLayoutRoundTrip(unittest.TestCase):
     """0x03 = [index] + i16le：frame_set_thermostat 编出来的必须能被 parse 解回。"""
 
     def test_round_trip_all_indices_and_temps(self):
-        for index in range(5):                      # 0..3 = T1..T4，4 = T5 目标
+        for index in (0, 1, 2, 4):                  # 0..2 = T1..T3，4 = 目标温度；index=3 固件是空操作
             for temp in (-20, -1, 0, 60, 180, 250, 300):
                 payload = framing.parse_frame(hc.frame_set_thermostat(index, temp)).payload
                 self.assertEqual(hc.parse_set_thermostat(payload), (index, temp),

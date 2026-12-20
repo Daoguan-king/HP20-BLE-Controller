@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -79,19 +80,31 @@ def check_archive(exe: Path) -> None:
 def check_cli_selftest() -> None:
     if not CLI_EXE.is_file():
         return
+    # PyInstaller onefile 要先把自己解压到临时目录：若默认 %TEMP% 不可写，
+    # bootloader 直接报 [PYI-11996] Could not create temporary directory!（exit -1），
+    # 看起来像"打包坏了"，其实只是临时目录问题 —— 这里显式给一个可写目录。
+    env = dict(os.environ)
+    tmp = ROOT / 'out' / 'pyi_tmp'
+    try:
+        tmp.mkdir(parents=True, exist_ok=True)
+        env['TEMP'] = env['TMP'] = str(tmp)
+    except OSError:
+        pass
     try:
         proc = subprocess.run(
             [str(CLI_EXE), '--selftest'], capture_output=True, text=True,
-            encoding='utf-8', errors='replace', timeout=180,
+            encoding='utf-8', errors='replace', timeout=180, env=env,
         )
     except Exception as exc:  # noqa: BLE001
         bad(f'hp20-cli.exe --selftest 无法执行（{exc}）')
         return
-    tail = (proc.stdout or '').strip().splitlines()[-1:] or ['']
-    if proc.returncode == 0 and 'PASS (44/44)' in (proc.stdout or ''):
+    out = (proc.stdout or '').strip()
+    tail = out.splitlines()[-1:] or ['']
+    if proc.returncode == 0 and 'PASS (44/44)' in out:
         ok(f'hp20-cli.exe --selftest: {tail[0]}')
     else:
-        bad(f'hp20-cli.exe --selftest 失败（exit={proc.returncode}）: {tail[0]}')
+        err = (proc.stderr or '').strip().splitlines()[-1:] or ['']
+        bad(f'hp20-cli.exe --selftest 失败（exit={proc.returncode}）: {tail[0] or err[0]}')
 
 
 def main() -> int:

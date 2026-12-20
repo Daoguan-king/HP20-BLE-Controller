@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import time
 from dataclasses import dataclass
 from typing import Callable
@@ -25,6 +26,33 @@ class DeviceInfo:
     dev_header: int
     device_type: str
     is_hp20: bool
+
+
+@dataclass
+class StartHeatingResult:
+    """开始加热的**三态**结果（HP-03/HP-04）。
+
+    0x05 选中挡位后设备就按该挡位预设开始加热，0x03 只是"覆盖自定义目标"。
+    所以 0x03 失败**不等于**没加热：必须把"已按预设加热"如实告诉用户，
+    而不是笼统一句"失败/无应答"，否则用户会重复点击或直接上手。
+    """
+
+    channel_ok: bool = False          # 0x05 成功：设备已按挡位预设加热
+    custom_ok: bool | None = None     # 0x03 成功与否；None = 本次没发（用挡位预设）
+    target_c: int | None = None
+    message: str = ""
+
+    def __bool__(self) -> bool:
+        """是否"设备已经开始加热"：只要挡位选中就算（自定义目标失败只影响 .partial）。
+
+        这与「命令成功 ≠ 设备真的在加热」的分层判断一致：先看挡位，再看 UI 是否切到加热界面。
+        """
+        return self.channel_ok
+
+    @property
+    def partial(self) -> bool:
+        """部分成功：设备已在按预设加热，但自定义目标没下发成功。"""
+        return self.channel_ok and self.custom_ok is False
 
 
 @dataclass
@@ -94,6 +122,8 @@ class Hp20Device:
         self._running = False
         self._lock = asyncio.Lock()        # 事务槽：所有收发串行
         self._cmd_inflight = False         # 有用户命令在途（App 的 field_4b 忙标志）
+        self._slot_depth = 0               # >0 表示复合事务已持有槽位（多帧一个用户动作）
+        self._slot_owner = None            # 持有槽位的 task：只有它的续帧可以免抢槽
         self._poll_paused = False
         self._blocked = False
         self._refresh_pending = False
@@ -225,6 +255,11 @@ class Hp20Device:
         if internal:
             if self._cmd_inflight or self._poll_paused or self._lock.locked():
                 return None
+        elif self._slot_depth and self._slot_owner is asyncio.current_task():
+            # 这条帧是复合事务（start_heating 的 0x05+0x03）自己的续帧：不抢槽。
+            # 注意必须比对 task —— 否则并发的「停止加热」也会走这条分支插进来，
+            # 0x05[3] 停热后随后的 0x03 又把目标写回去 = 停止被静默撤销（HP-04）。
+            pass
         elif self._cmd_inflight:
             self.stats.busy_rejects += 1
             self._system(f"{_BUSY_TEXT}: {description or f'0x{cmd:02X}'}")
@@ -241,8 +276,31 @@ class Hp20Device:
         finally:
             if paused_here:
                 self._poll_paused = False
-            if not internal:
+            if not internal and not self._slot_depth:
                 self._cmd_inflight = False
+
+    @contextlib.asynccontextmanager
+    async def _command_slot(self, description: str):
+        """一条用户动作要发多帧时，用它把整个动作占成一个事务槽。
+
+        yield True 表示拿到槽位；False 表示已有别的用户命令在途（忙拒）。
+        持槽期间 request() 的续帧不再抢槽，别的用户命令会被忙拒而不是插进来。
+        """
+        if self._cmd_inflight or self._slot_depth:
+            self.stats.busy_rejects += 1
+            self._system(f"{_BUSY_TEXT}: {description}")
+            yield False
+            return
+        self._cmd_inflight = True
+        self._slot_depth += 1
+        self._slot_owner = asyncio.current_task()
+        try:
+            yield True
+        finally:
+            self._slot_depth -= 1
+            if self._slot_depth == 0:
+                self._cmd_inflight = False
+                self._slot_owner = None
 
     async def request_frame(self, frame: bytes, cmd: int, description: str, *,
                             pause_poll: bool = True,
@@ -281,6 +339,10 @@ class Hp20Device:
                     if attempt + 1 >= attempts:
                         return None
                     continue
+                if cmd in hc.WRITE_CMDS and reply.payload and reply.payload[0] != hc.ACK_OK:
+                    # 固件写命令的应答是 1 字节状态码（0=成功/1=长度或参数错），不是"有应答就成功"
+                    self._system(f"设备拒绝命令 0x{cmd:02X}（应答码 {reply.payload[0]}）：{description}")
+                    return None
                 return reply
             self.stats.timeouts += 1
             if attempt + 1 < attempts:
@@ -355,26 +417,37 @@ class Hp20Device:
             hc.frame_set_preheat(channel, dev_id=self.dev_id, family=self.family),
             hc.CMD_SET_PREHEAT, f"启动预热通道 T{channel + 1}") is not None
 
-    async def start_heating(self, channel: int, target_c: int | None = None) -> bool:
-        """开始加热：**先** 0x05 [挡位]，需要自定义目标时**再**补 0x03 index=4。
+    async def start_heating(self, channel: int,
+                            target_c: int | None = None) -> StartHeatingResult:
+        """开始加热 = **一条复合事务**：先 0x05 [挡位]，需要自定义目标时再补 0x03 index=4。
 
         真机实测（H 阶段）：0x05 [ch] 会把目标温度改写成该挡位的预设值，
         所以自定义目标必须在选挡位**之后**下发，否则会被预设覆盖掉（用户输入被吞）。
-        target_c=None 表示直接用挡位预设，不再发第二条帧。
-        两次事务各自遵守 15 ms 写间隔 + 单命令在途。
+
+        两帧必须在**同一个事务槽**里（_command_slot）：否则用户在这两步之间点
+        「停止加热」，0x05[3] 先停热、随后的 0x03 又把目标写回去 —— **停止被静默撤销**。
         """
-        if not await self.set_preheat(channel):
-            return False
-        if target_c is None:
-            return True
-        preset = self._preset_of(channel)
-        if preset is not None and int(target_c) == int(preset):
-            self._system(f"目标 {target_c}℃ 与 T{channel + 1} 预设相同，无需覆盖")
-            return True
-        self._system(f"下发自定义目标 {target_c}℃（0x05 已把目标设为 T{channel + 1} "
-                     f"预设 {preset}℃）" if preset is not None else
-                     f"下发自定义目标 {target_c}℃（0x05 已选挡位 T{channel + 1}）")
-        return await self.set_thermostat(hc.TARGET_INDEX, target_c)
+        label = f"开始加热 T{channel + 1}" + ("" if target_c is None else f" @ {target_c}℃")
+        async with self._command_slot(label) as ok:
+            if not ok:
+                return StartHeatingResult(False, None, target_c, "已有命令在途，未下发")
+            if not await self.set_preheat(channel):
+                return StartHeatingResult(False, None, target_c, "选挡位失败")
+            if target_c is None:
+                return StartHeatingResult(True, None, target_c, "")
+            preset = self._preset_of(channel)
+            if preset is not None and int(target_c) == int(preset):
+                self._system(f"目标 {target_c}℃ 与 T{channel + 1} 预设相同，无需覆盖")
+                return StartHeatingResult(True, None, target_c, "")
+            self._system(f"下发自定义目标 {target_c}℃（0x05 已把目标设为 T{channel + 1} "
+                         f"预设 {preset}℃）" if preset is not None else
+                         f"下发自定义目标 {target_c}℃（0x05 已选挡位 T{channel + 1}）")
+            if await self.set_thermostat(hc.TARGET_INDEX, target_c):
+                return StartHeatingResult(True, True, target_c, "")
+            return StartHeatingResult(True, False, target_c,
+                                      f"已选挡位 T{channel + 1}"
+                                      + (f" 并按预设 {preset}℃ 加热" if preset is not None else "")
+                                      + "，但自定义目标未下发")
 
     def _preset_of(self, channel: int) -> int | None:
         if not self.presets or not 0 <= channel < len(self.presets):
@@ -437,11 +510,38 @@ class Hp20Device:
             hc.frame_set_repair(values, dev_id=self.dev_id, family=self.family),
             hc.CMD_SET_REPAIR, "写维修参数") is not None
 
+    async def _write_only(self, frame: bytes, cmd: int, description: str) -> None:
+        """只写不等应答。专给固件里“第一次不回帧”的两阶段命令用（目前只有 0x09）。
+
+        与 request() 的区别：不占事务槽、不排 stale 欠账（那条通道是给“迟到的应答”用的，
+        两阶段命令的第一帧本来就不该有应答）。
+        """
+        gap = self.write_gap - (time.monotonic() - self._last_write)
+        if gap > 0:
+            await asyncio.sleep(gap)
+        async with self._lock:
+            self._drop_inbox(cmd)
+            self._emit_frame("TX", frame)
+            await self.transport.write(frame)
+            self.stats.tx_frames += 1
+            self._last_write = time.monotonic()
+        self._system(f"已发送（不等应答，固件该阶段不回帧）：{description}")
+
     async def read_name(self, internal: bool = False) -> str | None:
+        """读蓝牙名 —— 固件是**两阶段**（0x18976-0x189A0）：
+
+        阶段 1：设备只把 AT+CBN 转给 BLE 模组并置 no_reply（**不回帧**）；
+        阶段 2：设备把模组的 "CBN+..." 解析成 20 字节名回帧。
+        所以单发一次必然超时 —— 这里按固件语义：第 1 帧只写，第 2 帧正常等应答。
+        """
+        await self._write_only(hc.frame_get_name(dev_id=self.dev_id, family=self.family),
+                               hc.CMD_GET_NAME, "读蓝牙名（阶段 1：触发 CBN）")
+        await asyncio.sleep(hc.NAME_STAGE_DELAY_S)
         frame = await self.request_frame(
             hc.frame_get_name(dev_id=self.dev_id, family=self.family),
-            hc.CMD_GET_NAME, "读蓝牙名", internal=internal)
+            hc.CMD_GET_NAME, "读蓝牙名（阶段 2：取 CBN 结果）", internal=internal)
         if frame is None:
+            self._system("读蓝牙名：阶段 2 无应答（BLE 模组可能未就绪）")
             return None
         name = hc.decode_name(frame.payload)
         self.device_name = name

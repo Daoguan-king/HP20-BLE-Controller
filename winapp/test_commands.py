@@ -353,10 +353,15 @@ class TestOutputState(unittest.TestCase):
                          "待机")
         self.assertEqual(hc.parse_realtime(self.payload(output_state_raw=0x00)).output_state_text,
                          "待机")
-        # 加热中（mode=2）才显示加热；回流/维修按 mode 区分
+        # 加热中（mode=2）才显示加热；回流/维修按 mode 区分。
+        # 固件（0x3CF4C/0x3D182）里 [5] 是常量 2，所以 [5]==0x00 不再影响判据；
+        # 是否真在出力看 payload[6]（0x1FFF8728+0x1c）：模式在加热但 0W 要说得更准。
         self.assertEqual(hc.parse_realtime(self.payload(
-            mode=hc.MODE_HEATING, output_state_raw=0x02)).output_state_text,
+            mode=hc.MODE_HEATING, output_state_raw=0x02, output_power_w=45)).output_state_text,
             "加热模式运行中")
+        self.assertEqual(hc.parse_realtime(self.payload(
+            mode=hc.MODE_HEATING, output_state_raw=0x02, output_power_w=0)).output_state_text,
+            "加热模式（当前 0W）")
         self.assertEqual(hc.parse_realtime(self.payload(
             mode=hc.MODE_REFLOW, output_state_raw=0x02)).output_state_text,
             "回流焊运行中")

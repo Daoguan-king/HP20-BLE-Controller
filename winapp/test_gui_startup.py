@@ -85,7 +85,7 @@ class TestLooksLikeAddress(unittest.TestCase):
 
     def test_false(self):
         self.assertFalse(app_mod.looks_like_address("HP20"))
-        self.assertFalse(app_mod.looks_like_address("11:22:33:44:55"))
+        self.assertFalse(app_mod.looks_like_address("2A:BD:E9:29:C3"))
         self.assertFalse(app_mod.looks_like_address(""))
 
 

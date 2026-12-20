@@ -67,7 +67,7 @@ async def run_selftest(opts, link_button_states) -> int:
         ok_all &= check("读预设 (cmd 0x04)", presets is not None, str(presets))
         # ---- 开始加热：先 0x05 选挡位（设备会把目标设成挡位预设），自定义目标在其后覆盖
         mark = len(frames)
-        ok_all &= check("开始加热（只用挡位预设）", await device.start_heating(0),
+        ok_all &= check("开始加热（只用挡位预设）", bool(await device.start_heating(0)),
                         "T1 预设 66℃")
         preset_tx = [framing.to_hex(raw) for d, raw in frames[mark:]
                      if d == "TX" and framing.parse_frame(raw).cmd in (hc.CMD_SET_THERMOSTAT,
@@ -75,7 +75,7 @@ async def run_selftest(opts, link_button_states) -> int:
         ok_all &= check("只用预设时只发 0x05", preset_tx == ["AF 09 02 05 01 00 40"],
                         " → ".join(preset_tx) or "无")
         mark = len(frames)
-        ok_all &= check("开始加热（自定义 60℃）", await device.start_heating(0, 60),
+        ok_all &= check("开始加热（自定义 60℃）", bool(await device.start_heating(0, 60)),
                         "T1 + 覆盖目标")
         combo = [framing.to_hex(raw) for d, raw in frames[mark:]
                  if d == "TX" and framing.parse_frame(raw).cmd in (hc.CMD_SET_THERMOSTAT,
