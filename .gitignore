@@ -11,6 +11,7 @@ out/
 *.csv
 *.log
 dist/logs/
+settings.json
 docs/_fragments/
 .venv/
 .idea/

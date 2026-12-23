@@ -153,6 +153,46 @@ class TestLanguageDetection(unittest.TestCase):
         self.assertTrue(any((d / "zh_CN.json").is_file() for d in dirs))
         self.assertTrue(any((d / "en.json").is_file() for d in dirs))
 
+    def test_saved_language_roundtrip_and_precedence(self):
+        """界面手动选的偏好：存 settings.json；显式参数 > 环境变量 > 保存的偏好 > 系统检测。"""
+        old = i18n.settings_path
+        with tempfile.TemporaryDirectory() as d:
+            path = pathlib.Path(d) / "settings.json"
+            i18n.settings_path = lambda: path
+            try:
+                self.assertIsNone(i18n.saved_language())
+                i18n.save_language("en")
+                self.assertEqual(i18n.saved_language(), "en")
+                os.environ.pop("HP20_LANG", None)
+                self.assertEqual(i18n.init(), "en")          # 保存的偏好生效
+                i18n.save_language("zh_CN")
+                self.assertEqual(i18n.init(), "zh_CN")
+                os.environ["HP20_LANG"] = "en"
+                self.assertEqual(i18n.init(), "en")          # 环境变量压过偏好
+                self.assertEqual(i18n.init("zh_CN"), "zh_CN")  # 显式参数压过环境变量
+                os.environ.pop("HP20_LANG", None)
+                i18n.save_language(None)                    # 跟随系统：删掉偏好
+                self.assertIsNone(i18n.saved_language())
+                self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {})
+                self.assertIn(i18n.init(), i18n.SUPPORTED)
+            finally:
+                i18n.settings_path = old
+                i18n.init("zh_CN")
+
+    def test_saved_language_ignores_corrupt_file(self):
+        old = i18n.settings_path
+        with tempfile.TemporaryDirectory() as d:
+            path = pathlib.Path(d) / "settings.json"
+            i18n.settings_path = lambda: path
+            try:
+                path.write_text("{not json", encoding="utf-8")
+                self.assertIsNone(i18n.saved_language())
+                i18n.save_language("en")                     # 能覆盖坏文件
+                self.assertEqual(i18n.saved_language(), "en")
+            finally:
+                i18n.settings_path = old
+                i18n.init("zh_CN")
+
 
 if __name__ == "__main__":
     unittest.main()

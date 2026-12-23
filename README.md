@@ -44,6 +44,7 @@ All interface text comes from `winapp/lang/*.json` — dotted keys mapped to tex
 with `{name}` placeholders. Same idea as Minecraft mod lang files.
 
 - **Default language**: on start-up the Windows preferred-language list (`GetUserPreferredUILanguages`) is read; `zh*` → `zh_CN`, anything else → `en`;
+- **Switch in the GUI**: the **Language** combo box at the top-right of the main window offers Follow system / 简体中文 / English and rebuilds the interface in place; the choice is saved to `settings.json` (next to the exe) and used on the next start;
 - **Force a language**: `--lang en` / `--lang zh_CN`, or the environment variable `HP20_LANG=en`;
 - **Override text**: put a `lang/en.json` next to the exe containing only the keys you want to change (key-wise overlay); `HP20_LANG_DIR` points at an extra directory;
 - **Add a language**: copy `en.json`, translate it, save as `lang/<code>.json` and register the code in `SUPPORTED` / `normalize_lang` in `winapp/i18n.py`.

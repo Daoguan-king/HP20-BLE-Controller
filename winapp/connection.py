@@ -463,3 +463,10 @@ class ConnectionManager:
         cb = self.on_event
         if cb is not None:
             cb(event)
+
+
+def refresh_texts() -> None:
+    """界面运行期切语言后，重算模块级提示文案（导入时按当时语言算好的）。"""
+    global NOT_BROADCAST_HINT, BUDGET_HINT
+    NOT_BROADCAST_HINT = i18n.t("conn.not_broadcast_hint")
+    BUDGET_HINT = i18n.t("conn.budget_hint")

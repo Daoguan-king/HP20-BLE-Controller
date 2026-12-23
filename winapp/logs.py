@@ -116,15 +116,16 @@ class FrameLogger:
 # timer_text = 加热时间/休眠倒计时（设备剩余秒数 MM:SS / OFF）；w2_raw 保原值
 # 帧里没有风扇信息（W2 bit13 已证伪），所以没有 fan 列
 # 表头中文化（仿手机 APP 的叫法）；**列序与数值完全不变**，只改文字
-CSV_HEADER = tuple(i18n.t(k) for k in (
+_CSV_HEADER_KEYS = (
     "csv.col.time", "csv.col.iso", "csv.col.cur_temp", "csv.col.tgt_temp",
     "csv.col.power", "csv.col.supply", "csv.col.pct", "csv.col.voltage",
     "csv.col.mode", "csv.col.mode_name", "csv.col.channel", "csv.col.output_state",
-    "csv.col.w2", "csv.col.timer"))
+    "csv.col.w2", "csv.col.timer")
+CSV_HEADER = tuple(i18n.t(k) for k in _CSV_HEADER_KEYS)
 
 # 简洁 CSV：对齐手机 APP 的三列，方便直接对照
-COMPACT_HEADER = tuple(i18n.t(k) for k in (
-    "csv.col.compact_time", "csv.col.compact_v", "csv.col.compact_a"))
+_COMPACT_HEADER_KEYS = ("csv.col.compact_time", "csv.col.compact_v", "csv.col.compact_a")
+COMPACT_HEADER = tuple(i18n.t(k) for k in _COMPACT_HEADER_KEYS)
 
 
 def _elapsed_text(seconds: float) -> str:
@@ -225,3 +226,10 @@ class CompactCsvRecorder(CsvRecorder):
 
 def make_recorder(kind: str, path: str):
     return CompactCsvRecorder(path) if kind == "compact" else CsvRecorder(path)
+
+
+def refresh_texts() -> None:
+    """界面运行期切语言后，重算 CSV 表头（表头是语言相关的列名）。"""
+    global CSV_HEADER, COMPACT_HEADER
+    CSV_HEADER = tuple(i18n.t(k) for k in _CSV_HEADER_KEYS)
+    COMPACT_HEADER = tuple(i18n.t(k) for k in _COMPACT_HEADER_KEYS)

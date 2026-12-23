@@ -35,7 +35,7 @@ python winapp\atk_hp20.py --address AA:BB:CC:DD:EE:FF
 python winapp\atk_hp20.py --probe   AA:BB:CC:DD:EE:FF   # 只读自检（退出码 0/1/2）
 python winapp\atk_hp20.py --sim                          # 内置模拟设备，无硬件也能体验
 python winapp\atk_hp20.py --selftest                     # 44 项端到端自检
-python -m unittest discover -s winapp -p "test_*.py"     # 单元测试（497 项）
+python -m unittest discover -s winapp -p "test_*.py"     # 单元测试（507 项）
 ```
 
 ## 多语言（i18n）
@@ -44,6 +44,7 @@ python -m unittest discover -s winapp -p "test_*.py"     # 单元测试（497 �
 和 Minecraft 模组的 lang 文件一个套路。
 
 - **默认语言**：启动时读取 Windows 首选语言列表（`GetUserPreferredUILanguages`），`zh*` → `zh_CN`，其余 → `en`；
+- **界面切换**：主界面右上角「语言」下拉可选 跟随系统 / 简体中文 / English，选完立即就地重建界面（不重启）；选择保存在 exe 同级的 `settings.json`，下次启动沿用；
 - **指定语言**：命令行 `--lang en` / `--lang zh_CN`，或环境变量 `HP20_LANG=en`；
 - **覆盖文案**：在 exe 同目录建 `lang/en.json`，只写想改的键即可（按键覆盖合并）；`HP20_LANG_DIR` 可指定额外目录；
 - **新增语言**：复制 `en.json` 翻译后存为 `lang/<语言码>.json`，并把语言码加进 `winapp/i18n.py` 的 `SUPPORTED` 与 `normalize_lang`。

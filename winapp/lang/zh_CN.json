@@ -4,6 +4,8 @@
   "top.scan": "扫描",
   "top.connect": "连接",
   "top.cancel_connect": "取消连接",
+  "top.language": "语言",
+  "top.language_auto": "跟随系统",
   "top.disconnect": "断开",
   "top.rescan_connect": "重新扫描并连接",
   "top.unconnected": "未连接",

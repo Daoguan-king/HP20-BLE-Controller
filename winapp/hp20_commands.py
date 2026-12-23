@@ -50,19 +50,22 @@ CMD_REALTIME = 0x0A        # -> 实时状态，payload >= 11 字节
 CMD_SET_REPAIR = 0x0B      # 8 x u16le
 CMD_GET_REPAIR = 0x0C      # -> 8 x u16le
 
-COMMAND_NAMES: dict[int, str] = {
-    CMD_IDENTIFY: i18n.t("cmd.name.identify"),
-    CMD_SET_THERMOSTAT: i18n.t("cmd.name.set_thermostat"),
-    CMD_GET_THERMOSTAT: i18n.t("cmd.name.get_thermostat"),
-    CMD_SET_PREHEAT: i18n.t("cmd.name.set_preheat"),
-    CMD_SET_REFLOW: i18n.t("cmd.name.set_reflow"),
-    CMD_GET_REFLOW: i18n.t("cmd.name.get_reflow"),
-    CMD_SET_NAME: i18n.t("cmd.name.set_name"),
-    CMD_GET_NAME: i18n.t("cmd.name.get_name"),
-    CMD_REALTIME: i18n.t("cmd.name.realtime"),
-    CMD_SET_REPAIR: i18n.t("cmd.name.set_repair"),
-    CMD_GET_REPAIR: i18n.t("cmd.name.get_repair"),
+_COMMAND_NAME_KEYS: dict[int, str] = {
+    CMD_IDENTIFY: "cmd.name.identify",
+    CMD_SET_THERMOSTAT: "cmd.name.set_thermostat",
+    CMD_GET_THERMOSTAT: "cmd.name.get_thermostat",
+    CMD_SET_PREHEAT: "cmd.name.set_preheat",
+    CMD_SET_REFLOW: "cmd.name.set_reflow",
+    CMD_GET_REFLOW: "cmd.name.get_reflow",
+    CMD_SET_NAME: "cmd.name.set_name",
+    CMD_GET_NAME: "cmd.name.get_name",
+    CMD_REALTIME: "cmd.name.realtime",
+    CMD_SET_REPAIR: "cmd.name.set_repair",
+    CMD_GET_REPAIR: "cmd.name.get_repair",
 }
+
+# 这里以及下面几组「import 时就按当时语言算好」的文案表，运行时切语言由 refresh_texts() 重算
+COMMAND_NAMES: dict[int, str] = {c: i18n.t(k) for c, k in _COMMAND_NAME_KEYS.items()}
 
 # ---------------------------------------------------------------- 加热计时（W2）
 # 真机测速：W2 序列 1268 -> 1229 共 40 个变化点 / 39.23 s，即每真实秒 -1 个**单位**。
@@ -131,20 +134,28 @@ FIELD_KEYS: dict[str, str] = {
     "贴合温度": "field.repair.lam.temp", "贴合时间": "field.repair.lam.time",
     "植球温度": "field.repair.reball.temp", "植球时间": "field.repair.reball.time",
 }
-REFLOW_LABELS: tuple[tuple[str, str], ...] = tuple(
-    (i18n.t(FIELD_KEYS[name]), unit) for name, unit in [
-        ("预热温度", "℃"), ("预热时间", "s"),
-        ("恒温温度", "℃"), ("恒温时间", "s"),
-        ("回流温度", "℃"), ("回流时间", "s"),
-        ("冷却温度", "℃"), ("冷却时间", "s"),
-    ])
-REPAIR_LABELS: tuple[tuple[str, str], ...] = tuple(
-    (i18n.t(f"repair.label.{slug}.{kind}"), unit) for slug, kind, unit in [
-        ("debond", "temp", "℃"), ("debond", "time", "s"),
-        ("delam", "temp", "℃"), ("delam", "time", "s"),
-        ("lam", "temp", "℃"), ("lam", "time", "s"),
-        ("reball", "temp", "℃"), ("reball", "time", "s"),
-    ])
+def _reflow_labels() -> tuple[tuple[str, str], ...]:
+    return tuple(
+        (i18n.t(FIELD_KEYS[name]), unit) for name, unit in [
+            ("预热温度", "℃"), ("预热时间", "s"),
+            ("恒温温度", "℃"), ("恒温时间", "s"),
+            ("回流温度", "℃"), ("回流时间", "s"),
+            ("冷却温度", "℃"), ("冷却时间", "s"),
+        ])
+
+
+def _repair_labels() -> tuple[tuple[str, str], ...]:
+    return tuple(
+        (i18n.t(f"repair.label.{slug}.{kind}"), unit) for slug, kind, unit in [
+            ("debond", "temp", "℃"), ("debond", "time", "s"),
+            ("delam", "temp", "℃"), ("delam", "time", "s"),
+            ("lam", "temp", "℃"), ("lam", "time", "s"),
+            ("reball", "temp", "℃"), ("reball", "time", "s"),
+        ])
+
+
+REFLOW_LABELS: tuple[tuple[str, str], ...] = _reflow_labels()
+REPAIR_LABELS: tuple[tuple[str, str], ...] = _repair_labels()
 PRESET_NAMES = ("T1", "T2", "T3", "T4")
 TARGET_INDEX = 4           # T5 = 主界面"目标温度"
 
@@ -392,21 +403,30 @@ MODE_MAIN = 8
 # 以用户手册为准：1=回流焊、2=加热。
 # ⚠ 官方 APP 的 stateStr 把 1/2 的字符串表写反了（cf==1 返回 T1..T4、cf==2 返回 PH/SK/RF/CL），
 #   这里按手册来，不要照抄 APP。
-MODE_NAMES = {
-    MODE_IDLE: i18n.t("mode.idle"),
-    MODE_REFLOW: i18n.t("mode.reflow"),
-    MODE_HEATING: i18n.t("mode.heating"),
-    MODE_SETTING: i18n.t("mode.setting"),
-    MODE_REPAIR: i18n.t("mode.repair"),
-    MODE_MAIN: i18n.t("mode.main"),
-}
+def _mode_names() -> dict[int, str]:
+    return {
+        MODE_IDLE: i18n.t("mode.idle"),
+        MODE_REFLOW: i18n.t("mode.reflow"),
+        MODE_HEATING: i18n.t("mode.heating"),
+        MODE_SETTING: i18n.t("mode.setting"),
+        MODE_REPAIR: i18n.t("mode.repair"),
+        MODE_MAIN: i18n.t("mode.main"),
+    }
+
+
+def _mode_slot_names() -> dict[int, tuple[str, ...]]:
+    # 挡位/阶段字段 (W1>>10)&3 的解释随模式变化
+    return {
+        MODE_REFLOW: (i18n.t("slot.ph"), i18n.t("slot.sk"), i18n.t("slot.rf"), i18n.t("slot.cl")),
+        MODE_HEATING: ("T1", "T2", "T3", "T4"),
+        MODE_REPAIR: REPAIR_GROUPS,
+    }
+
+
+MODE_NAMES = _mode_names()
 
 # 挡位/阶段字段 (W1>>10)&3 的解释随模式变化
-MODE_SLOT_NAMES = {
-    MODE_REFLOW: (i18n.t("slot.ph"), i18n.t("slot.sk"), i18n.t("slot.rf"), i18n.t("slot.cl")),
-    MODE_HEATING: ("T1", "T2", "T3", "T4"),
-    MODE_REPAIR: REPAIR_GROUPS,
-}
+MODE_SLOT_NAMES = _mode_slot_names()
 
 # ------------------------------------------------------------------ 不加热判据
 # 固件事实（V1.8，0x3CF4C / 0x3D182）：payload[5] 是**硬编码常量 2**，不承载任何状态
@@ -648,3 +668,19 @@ def build_realtime_payload(current_temp: int, supply_power_w: int, output_power_
 def response_frame(cmd: int, payload: bytes = b"", dev_id: int = DEV_ID,
                    family: int = FAMILY) -> bytes:
     return build_frame(cmd, payload, dev_id=dev_id, family=family, header=RESP_HEADER)
+
+
+def refresh_texts() -> None:
+    """界面运行期切语言后，重算本模块 import 时生成的文案常量（键表原地更新，旧引用不失效）。"""
+    global TIMER_LABEL_HEAT, TIMER_LABEL_SLEEP, REPAIR_GROUPS, REFLOW_LABELS, REPAIR_LABELS
+    global MODE_NAMES, MODE_SLOT_NAMES
+    COMMAND_NAMES.clear()
+    COMMAND_NAMES.update({c: i18n.t(k) for c, k in _COMMAND_NAME_KEYS.items()})
+    TIMER_LABEL_HEAT = i18n.t("timer.heating")
+    TIMER_LABEL_SLEEP = i18n.t("timer.sleep")
+    REPAIR_GROUPS = tuple(i18n.t(k) for k in ("group.repair.debond", "group.repair.delam",
+                                              "group.repair.lam", "group.repair.reball"))
+    REFLOW_LABELS = _reflow_labels()
+    REPAIR_LABELS = _repair_labels()
+    MODE_NAMES = _mode_names()
+    MODE_SLOT_NAMES = _mode_slot_names()

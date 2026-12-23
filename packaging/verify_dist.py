@@ -37,7 +37,7 @@ def bad(msg: str) -> None:
 def check_files() -> None:
     for exe in (GUI_EXE, CLI_EXE):
         if not exe.is_file():
-            bad(f'缺少产物 {exe.name}')
+            bad(f'缺少产物 {exe.name} / missing artifact {exe.name}')
         else:
             ok(f'{exe.name}  {exe.stat().st_size / 1048576:.2f} MB')
 
@@ -47,34 +47,34 @@ def check_readme() -> None:
     if readme.is_file():
         ok(f'{readme.name}  {readme.stat().st_size / 1024:.1f} KB')
     else:
-        bad('dist 里缺少 使用说明.txt（build.ps1 会从 packaging/ 拷入）')
+        bad('dist 里缺少 使用说明.txt（build.ps1 会从 packaging/ 拷入） / dist is missing 使用说明.txt (build.ps1 copies it from packaging/)')
 
 
 def check_archive(exe: Path) -> None:
     try:
         from PyInstaller.archive.readers import CArchiveReader
     except Exception as exc:  # noqa: BLE001
-        bad(f'无法导入 PyInstaller 读取器（{exc}）：跳过 {exe.name} 的内省')
+        bad(f'无法导入 PyInstaller 读取器（{exc}）：跳过 {exe.name} 的内省 / cannot import PyInstaller readers ({exc}); skipping {exe.name} introspection')
         return
     try:
         arc = CArchiveReader(str(exe))
         pyz = arc.open_embedded_archive('PYZ.pyz')
         modules = set(pyz.toc.keys())
     except Exception as exc:  # noqa: BLE001
-        bad(f'{exe.name} 的 PYZ 读取失败（{exc}）')
+        bad(f'{exe.name} 的 PYZ 读取失败（{exc}） / failed to read the PYZ of {exe.name} ({exc})')
         return
     tests = sorted(m for m in modules if m.split('.')[0].startswith('test'))
     missing = sorted(APP_MODULES - modules)
     if tests:
-        bad(f'{exe.name} 里混进了测试模块: {tests[:5]}')
+        bad(f'{exe.name} 里混进了测试模块: {tests[:5]} / test modules leaked into {exe.name}: {tests[:5]}')
     else:
-        ok(f'{exe.name}: {len(modules)} 个模块，测试模块 0 个')
+        ok(f'{exe.name}: {len(modules)} 个模块，测试模块 0 个 / {len(modules)} modules, 0 test modules')
     if 'unittest' in modules:
-        bad(f'{exe.name} 里打进了 unittest（体积与启动都吃亏）')
+        bad(f'{exe.name} 里打进了 unittest（体积与启动都吃亏） / unittest is bundled into {exe.name} (wastes size and startup time)')
     if missing:
-        bad(f'{exe.name} 缺少应用模块: {missing}')
+        bad(f'{exe.name} 缺少应用模块: {missing} / {exe.name} is missing app modules: {missing}')
     else:
-        ok(f'{exe.name}: 12 个应用模块齐全')
+        ok(f'{exe.name}: {len(APP_MODULES)} 个应用模块齐全 / all {len(APP_MODULES)} app modules present')
 
 
 def check_cli_selftest() -> None:
@@ -96,7 +96,7 @@ def check_cli_selftest() -> None:
             encoding='utf-8', errors='replace', timeout=180, env=env,
         )
     except Exception as exc:  # noqa: BLE001
-        bad(f'hp20-cli.exe --selftest 无法执行（{exc}）')
+        bad(f'hp20-cli.exe --selftest 无法执行（{exc}） / cannot run hp20-cli.exe --selftest ({exc})')
         return
     out = (proc.stdout or '').strip()
     tail = out.splitlines()[-1:] or ['']
@@ -104,11 +104,11 @@ def check_cli_selftest() -> None:
         ok(f'hp20-cli.exe --selftest: {tail[0]}')
     else:
         err = (proc.stderr or '').strip().splitlines()[-1:] or ['']
-        bad(f'hp20-cli.exe --selftest 失败（exit={proc.returncode}）: {tail[0] or err[0]}')
+        bad(f'hp20-cli.exe --selftest 失败（exit={proc.returncode}）: {tail[0] or err[0]} / hp20-cli.exe --selftest FAILED (exit={proc.returncode}): {tail[0] or err[0]}')
 
 
 def main() -> int:
-    print('验证 dist/ 产物：')
+    print('验证 dist/ 产物： / Verifying dist/ artifacts:')
     check_files()
     check_readme()
     for exe in (GUI_EXE, CLI_EXE):
@@ -117,9 +117,9 @@ def main() -> int:
     check_cli_selftest()
     print()
     if fails:
-        print(f'结果: FAIL（{len(fails)} 项）')
+        print(f'结果: FAIL（{len(fails)} 项） / Result: FAIL ({len(fails)} failed)')
         return 1
-    print('结果: PASS（产物齐全、无测试模块、CLI 自检 44/44）')
+    print('结果: PASS（产物齐全、无测试模块、CLI 自检 44/44） / Result: PASS (all artifacts present, no test modules, CLI self-test 44/44)')
     return 0
 
 

@@ -2,7 +2,7 @@
 
 - 键：点分命名空间（app.title / tab.monitor / msg.scan_done ...）；值可用 {name} 占位符。
 - 文案查找顺序：当前语言 → en（回退） → 键名本身（并记入 missing）。
-- 当前语言：显式传给 init() 的参数 > 环境变量 HP20_LANG > 系统首选 UI 语言 > en。
+- 当前语言：显式传给 init() 的参数 > 环境变量 HP20_LANG > 界面里保存的偏好（settings.json）> 系统首选 UI 语言 > en。
 - lang 目录查找顺序：HP20_LANG_DIR > <exe>/lang > 打包内 _MEIPASS/lang > 源码目录 lang/。
 """
 from __future__ import annotations
@@ -143,10 +143,53 @@ def _load_file(lang: str) -> dict[str, str]:
     return out
 
 
+def settings_path() -> Path:
+    """界面偏好文件的位置：打包后与 exe 同级，源码运行在项目根目录。"""
+    if getattr(sys, "frozen", False):
+        base = Path(sys.executable).resolve().parent
+    else:
+        base = Path(__file__).resolve().parent.parent
+    return base / "settings.json"
+
+
+def saved_language() -> str | None:
+    """界面里上次手动选定的语言；没有/损坏/不认识返回 None（= 跟随系统）。"""
+    try:
+        data = json.loads(settings_path().read_text(encoding="utf-8-sig"))
+    except Exception:  # noqa: BLE001
+        return None
+    if not isinstance(data, dict):
+        return None
+    return normalize_lang(data.get("language"))
+
+
+def save_language(lang) -> None:
+    """保存界面选定的语言；lang=None 表示「跟随系统」（删掉该项）。写失败不打断界面。"""
+    code = normalize_lang(lang)
+    path = settings_path()
+    data: dict = {}
+    try:
+        if path.is_file():
+            try:
+                loaded = json.loads(path.read_text(encoding="utf-8-sig"))
+            except Exception:  # noqa: BLE001  坏文件：直接覆盖
+                loaded = {}
+            if isinstance(loaded, dict):
+                data = loaded
+        if code:
+            data["language"] = code
+        else:
+            data.pop("language", None)
+        path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n",
+                        encoding="utf-8")
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def init(lang=None) -> str:
     """选定并加载语言；返回最终语言码。重复调用可切换语言。"""
     code = (normalize_lang(lang) or normalize_lang(os.environ.get("HP20_LANG"))
-            or detect_language())
+            or saved_language() or detect_language())
     _state["lang"] = code
     _state["catalog"] = _load_file(code)
     _state["fallback"] = _load_file("en") if code != "en" else {}

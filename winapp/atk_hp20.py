@@ -26,6 +26,7 @@ import re
 import sys
 import time
 import traceback
+import unicodedata
 
 import i18n
 
@@ -149,6 +150,31 @@ def connect_button_text(connecting: bool, connected: bool = False) -> str:
     """连接按钮的文案：进行中显示「取消连接」。"""
     return (i18n.t("top.cancel_connect") if (connecting and not connected)
             else i18n.t("top.connect"))
+
+
+def _text_width(text: str) -> int:
+    """显示宽度（CJK 占 2 格）：按钮/下拉框的字符宽度要按它算，英文长文案才不截断。"""
+    return sum(2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1 for ch in text)
+
+
+def _btn_width(min_width: int, *texts: str) -> int:
+    """按钮字符宽度：取原定宽度与最长文案（留 2 格余量）中的最大值。"""
+    return max([min_width] + [_text_width(t) + 2 for t in texts])
+
+
+def _refresh_module_texts() -> None:
+    """切语言后刷新各模块「import 时按当时语言算好」的文案常量（模块级重新绑定）。"""
+    global APP_TITLE, CSV_KIND_LABELS, NOT_BROADCAST_HINT
+    import connection as _connection
+    import hp20_device as _hp20_device
+    import logs as _logs
+    hc.refresh_texts()
+    _connection.refresh_texts()
+    _hp20_device.refresh_texts()
+    _logs.refresh_texts()
+    APP_TITLE = i18n.t("app.title")
+    CSV_KIND_LABELS = (i18n.t("monitor.csv_full"), i18n.t("monitor.csv_compact"))
+    NOT_BROADCAST_HINT = _connection.NOT_BROADCAST_HINT
 
 
 COLOR_TEMP = "#c0392b"
@@ -383,7 +409,6 @@ class Hp20App:
     def _build_ui(self) -> None:
         self.root.title(f"{APP_TITLE}  [{self.transport.describe()}]")
         self.root.geometry("1180x880")
-        self.root.minsize(1000, 700)      # P 阶段：保证 1000x700 下设备页等信息不截断
 
         top = ttk.Frame(self.root, padding=(8, 6))
         top.pack(fill="x")
@@ -395,8 +420,10 @@ class Hp20App:
         self.scan_btn = ttk.Button(top, text=i18n.t("top.scan"), width=8,
                                    command=self._on_scan)
         self.scan_btn.pack(side="left")
-        self.connect_btn = ttk.Button(top, text=i18n.t("top.connect"), width=12,
-                                      command=self._on_connect)
+        self.connect_btn = ttk.Button(
+            top, text=i18n.t("top.connect"),
+            width=_btn_width(12, i18n.t("top.connect"), i18n.t("top.cancel_connect")),
+            command=self._on_connect)
         self.connect_btn.pack(side="left", padx=4)
         self.disconnect_btn = ttk.Button(top, text=i18n.t("top.disconnect"), width=11,
                                          state="disabled", command=self._on_disconnect)
@@ -405,7 +432,19 @@ class Hp20App:
                                         command=self._on_rescan_connect)
         self.reconnect_btn.pack(side="left", padx=4)
         self.link_var = tk.StringVar(value=i18n.t("top.unconnected"))
-        ttk.Label(top, textvariable=self.link_var).pack(side="left", padx=10)
+        # 语言切换（右上角）：跟随系统 / 简体中文 / English —— 选完即就地重建界面
+        self.lang_var = tk.StringVar(value=self._language_label(self._language_saved_choice()))
+        self.lang_box = ttk.Combobox(
+            top, textvariable=self.lang_var, state="readonly",
+            width=max(10, max(_text_width(label) for _c, label in self._language_choices()) + 1),
+            values=[label for _code, label in self._language_choices()])
+        self.lang_box.pack(side="right")
+        self.lang_box.bind("<<ComboboxSelected>>", lambda _e: self._on_language_selected())
+        ttk.Label(top, text=i18n.t("top.language")).pack(side="right", padx=(12, 4))
+        # 连接进度标签**最后** pack：连接中进度文案很长时由它自己让位（截断），
+        # 不能把右上角的语言下拉或按钮挤没。
+        self.link_label = ttk.Label(top, textvariable=self.link_var)
+        self.link_label.pack(side="left", padx=10)
 
         self.notebook = ttk.Notebook(self.root)
         self.notebook.pack(fill="both", expand=True, padx=8, pady=(0, 4))
@@ -433,6 +472,113 @@ class Hp20App:
         self.tip_label.pack(side="right")
         # 任何非警告文案写进来时自动把颜色恢复成常规灰
         self.tip_var.trace_add("write", lambda *_a: self._on_tip_changed())
+
+        # 最小宽度按本语言「顶栏实际需要的宽度」来定（英文按钮/下拉更长）：
+        # 缩窗口时不会截断控件；无论如何不小于原来的 1000x700。
+        self.root.update_idletasks()
+        self.root.minsize(max(1000, top.winfo_reqwidth() + 16), 700)
+
+    # ------------------------------------------------------------ 语言切换
+    def _language_choices(self) -> list[tuple[str, str]]:
+        """语言下拉项：(内部码, 显示名)。"auto" = 跟随系统（不保存偏好，用检测值）。"""
+        return [("auto", i18n.t("top.language_auto")),
+                ("zh_CN", "简体中文"), ("en", "English")]
+
+    def _language_saved_choice(self) -> str:
+        saved = i18n.saved_language()
+        return saved if saved in i18n.SUPPORTED else "auto"
+
+    def _language_label(self, code: str) -> str:
+        for c, label in self._language_choices():
+            if c == code:
+                return label
+        return self._language_choices()[0][1]
+
+    def _on_language_selected(self) -> None:
+        """语言下拉：保存偏好 -> 切 i18n -> 就地重建界面（不重启进程）。"""
+        code = next((c for c, label in self._language_choices()
+                     if label == self.lang_var.get()), "auto")
+        i18n.save_language(None if code == "auto" else code)
+        i18n.init(None if code == "auto" else code)
+        _refresh_module_texts()
+        self._rebuild_ui()
+
+    def _rebuild_ui(self) -> None:
+        """切语言后就地重建界面：保住用户输入、原始帧/诊断文本、页签与运行期状态。"""
+        snap = {
+            "tab": self.notebook.index(self.notebook.select()),
+            "raw": self.raw_text.get("1.0", "end-1c"),
+            "diag": self.diag_text.get("1.0", "end-1c"),
+            "device": self.device_box.current(),
+            "target": self.target_var.get(),
+            "channel": self.channel_var.get(),
+            "custom": bool(self.custom_target_var.get()),
+            "presets": {i: v.get() for i, v in self.preset_vars.items()},
+            "reflow": [v.get() for v in self.reflow_vars],
+            "repair": [v.get() for v in self.repair_vars],
+            "name": self.name_var.get(),
+            "hex": self.hex_var.get(),
+            "csv_kind": self.csv_kind_box.current(),
+            "debug_auto": bool(self._debug_auto.get()),
+        }
+        for w in self.root.winfo_children():
+            w.destroy()
+        self.preset_vars = {}
+        self.reflow_vars = []
+        self.repair_vars = []
+        self._debug_cache = ""
+        self._debug_dirty = True
+        self._build_ui()
+        self._restore_ui_state(snap)
+
+    def _restore_ui_state(self, snap: dict) -> None:
+        self.raw_text.insert("1.0", snap["raw"])
+        self.diag_text.insert("1.0", snap["diag"])
+        self.target_var.set(snap["target"])
+        self._temp_last["target"] = snap["target"]
+        for i, val in snap["presets"].items():
+            var = self.preset_vars.get(i)
+            if var is not None:
+                var.set(val)
+                self._temp_last[f"preset{i}"] = val
+        for var, val in zip(self.reflow_vars, snap["reflow"]):
+            var.set(val)
+        for var, val in zip(self.repair_vars, snap["repair"]):
+            var.set(val)
+        self.channel_var.set(snap["channel"])
+        self.custom_target_var.set(snap["custom"])
+        self.name_var.set(snap["name"])
+        self.hex_var.set(snap["hex"])
+        self._debug_auto.set(snap["debug_auto"])
+        if 0 <= snap["csv_kind"] < len(CSV_KIND_KEYS):
+            self.csv_kind_box.current(snap["csv_kind"])
+            self.csv_kind_var.set(CSV_KIND_LABELS[snap["csv_kind"]])
+        if self.scan_results:
+            self.device_box.configure(values=[r.label() for r in self.scan_results])
+            if 0 <= snap["device"] < len(self.scan_results):
+                self.device_box.current(snap["device"])
+        self._update_channel_hint()
+        self._update_follow_ui()
+        self._update_parse_button_state()
+        if self._pinned_frame is not None:
+            self.clear_pin_btn.configure(state="normal")
+        # 运行期状态（连接态 / CSV / 图表）
+        if self._connecting and not self.connected:
+            self.link_var.set(self.conn.progress_text())
+        elif self.connected:
+            self.link_var.set(self.conn.state_text())
+        else:
+            self.link_var.set(i18n.t("top.unconnected"))
+        self.conn_state_var.set(self.conn.state_text())
+        if self.csv is not None:
+            self.csv_btn.configure(text=i18n.t("monitor.csv_stop"))
+            self.csv_var.set(i18n.t("monitor.csv_recording",
+                                    name=os.path.basename(self.csv.path)))
+        self._refresh_buttons()
+        self._draw_power_bar()
+        self._redraw_chart()
+        self.notebook.select(snap["tab"])
+        self._refresh_debug_panel(force=True)
 
     @staticmethod
     def _wrap_label(widget, width: int, pad: int = 24) -> None:
@@ -466,8 +612,9 @@ class Hp20App:
         bar_row = ttk.Frame(tab)
         bar_row.pack(fill="x", pady=(2, 2))
         self.power_pct_var = tk.StringVar(value=i18n.t("monitor.power_pct_initial"))
-        ttk.Label(bar_row, textvariable=self.power_pct_var,
-                  foreground="#333", width=22).pack(side="left")
+        ttk.Label(bar_row, textvariable=self.power_pct_var, foreground="#333",
+                  width=_btn_width(22, i18n.t("monitor.power_pct_initial"),
+                                   i18n.t("monitor.power_pct", pct=100))).pack(side="left")
         self.power_bar = tk.Canvas(bar_row, height=14, background="#eeeeee",
                                    highlightthickness=1, highlightbackground="#cccccc")
         self.power_bar.pack(side="left", fill="x", expand=True, padx=(2, 6))
@@ -510,8 +657,10 @@ class Hp20App:
                                          state="readonly", values=CSV_KIND_LABELS)
         self.csv_kind_box.current(0)
         self.csv_kind_box.pack(side="left", padx=(2, 6))
-        self.csv_btn = ttk.Button(csv_row, text=i18n.t("monitor.csv_start"), width=14,
-                                  command=self._toggle_csv)
+        self.csv_btn = ttk.Button(
+            csv_row, text=i18n.t("monitor.csv_start"),
+            width=_btn_width(14, i18n.t("monitor.csv_start"), i18n.t("monitor.csv_stop")),
+            command=self._toggle_csv)
         self.csv_btn.pack(side="left")
         ttk.Label(csv_row, text=i18n.t("monitor.csv_hint"),
                   foreground="#888").pack(side="left", padx=8)
@@ -744,11 +893,15 @@ class Hp20App:
                    command=self._clear_raw).pack(side="left")
         ttk.Button(actions, text=i18n.t("raw.save_log"),
                    command=self._save_log).pack(side="left", padx=4)
-        self.follow_btn = ttk.Button(actions, text=i18n.t("raw.pause_follow"), width=18,
-                                     command=self._toggle_follow)
+        self.follow_btn = ttk.Button(
+            actions, text=i18n.t("raw.pause_follow"),
+            width=_btn_width(18, i18n.t("raw.pause_follow"), i18n.t("raw.resume_follow")),
+            command=self._toggle_follow)
         self.follow_btn.pack(side="left", padx=(12, 4))
-        self.parse_sel_btn = ttk.Button(actions, text=i18n.t("raw.parse_selected"), width=14,
-                                        state="disabled", command=self._on_parse_selected_raw)
+        self.parse_sel_btn = ttk.Button(
+            actions, text=i18n.t("raw.parse_selected"),
+            width=_btn_width(14, i18n.t("raw.parse_selected")),
+            state="disabled", command=self._on_parse_selected_raw)
         self.parse_sel_btn.pack(side="left", padx=(12, 4))
         self.follow_hint_var = tk.StringVar(value="")
         ttk.Label(actions, textvariable=self.follow_hint_var,
@@ -786,7 +939,8 @@ class Hp20App:
                   font=("Segoe UI", 12, "bold")).pack(side="left")
         ttk.Button(head, text=i18n.t("top.rescan_connect"), width=19,
                    command=self._on_rescan_connect).pack(side="right")
-        ttk.Button(head, text=i18n.t("diag.cancel_reconnect"), width=14,
+        ttk.Button(head, text=i18n.t("diag.cancel_reconnect"),
+                   width=_btn_width(14, i18n.t("diag.cancel_reconnect")),
                    command=self._on_cancel_reconnect).pack(side="right", padx=6)
 
         self.hint_var = tk.StringVar(value=i18n.t("diag.hint_initial"))

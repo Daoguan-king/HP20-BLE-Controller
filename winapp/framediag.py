@@ -239,31 +239,43 @@ def byte_band(raw: bytes) -> list[str]:
     """字节带：索引行 + 字节行，每行 32 字节。"""
     raw = bytes(raw)
     lines = [i18n.t("diag.byte_band")]
+    # 两种语言的标签宽度不等（en: offset=6 / bytes=5；zh: 偏移=4 / 字节=4）：
+    # 补到同一宽度，否则索引行与字节行的数字列会错开（英文界面下的「文字偏移」）。
+    labels = (i18n.t("diag.offset"), i18n.t("diag.bytes"))
+    label_w = max(_disp_width(s) for s in labels)
     for start in range(0, len(raw), BYTES_PER_LINE):
         chunk = raw[start:start + BYTES_PER_LINE]
         index_row = "".join(_pad(str(start + i), 4, "r") for i in range(len(chunk)))
         hex_row = "".join(_pad(f"{b:02X}", 4, "r") for b in chunk)
-        lines.append("  " + i18n.t("diag.offset") + index_row)
-        lines.append("  " + i18n.t("diag.bytes") + hex_row)
+        lines.append("  " + _pad(labels[0], label_w) + index_row)
+        lines.append("  " + _pad(labels[1], label_w) + hex_row)
     return lines
 
 
 def field_table(fields: list[Field], note: str = "") -> list[str]:
-    """字段表：一个字段一行。"""
-    widths = (4, 4, 26, 10, 14)
-    head = (_pad(i18n.t("diag.col_offset"), widths[0], "r") + "  "
-            + _pad(i18n.t("diag.col_len"), widths[1], "r") + "  "
-            + _pad(i18n.t("diag.col_field"), widths[2]) + "  "
-            + _pad(i18n.t("diag.col_type"), widths[3]) + "  "
-            + _pad(i18n.t("diag.col_raw"), widths[4]) + "  " + i18n.t("diag.col_decoded"))
-    lines = [i18n.t("diag.field_parse"), "  " + head, "  " + "-" * _disp_width(head)]
+    """字段表：一个字段一行。列宽按实际内容算：英文字段名比中文长（>26），
+    固定列宽会把该行后面几列顶偏 —— 所以每列取「标题 + 所有单元格」的最大显示宽度。"""
+    rows = []
     for f in fields:
         shown = f.raw[:RAW_DISPLAY_MAX]
         raw_text = _hex(shown) + (" …" if len(f.raw) > RAW_DISPLAY_MAX else "")
-        lines.append("  " + _pad(str(f.offset), widths[0], "r") + "  "
-                     + _pad(str(f.length), widths[1], "r") + "  "
-                     + _pad(f.name, widths[2]) + "  " + _pad(f.type_text, widths[3]) + "  "
-                     + _pad(raw_text, widths[4]) + "  " + f.decoded)
+        rows.append((str(f.offset), str(f.length), f.name, f.type_text, raw_text))
+    head_cells = (i18n.t("diag.col_offset"), i18n.t("diag.col_len"),
+                  i18n.t("diag.col_field"), i18n.t("diag.col_type"), i18n.t("diag.col_raw"))
+    mins = (4, 4, 26, 10, 14)
+    widths = [max([mins[i], _disp_width(head_cells[i])]
+                  + [_disp_width(r[i]) for r in rows]) for i in range(5)]
+    head = (_pad(head_cells[0], widths[0], "r") + "  "
+            + _pad(head_cells[1], widths[1], "r") + "  "
+            + _pad(head_cells[2], widths[2]) + "  "
+            + _pad(head_cells[3], widths[3]) + "  "
+            + _pad(head_cells[4], widths[4]) + "  " + i18n.t("diag.col_decoded"))
+    lines = [i18n.t("diag.field_parse"), "  " + head, "  " + "-" * _disp_width(head)]
+    for f, row in zip(fields, rows):
+        lines.append("  " + _pad(row[0], widths[0], "r") + "  "
+                     + _pad(row[1], widths[1], "r") + "  "
+                     + _pad(row[2], widths[2]) + "  " + _pad(row[3], widths[3]) + "  "
+                     + _pad(row[4], widths[4]) + "  " + f.decoded)
     if note:
         lines.append(i18n.t("diag.note", note=note))
     return lines

@@ -710,3 +710,9 @@ class Hp20Device:
         cb = self.on_system
         if cb is not None:
             cb(text)
+
+
+def refresh_texts() -> None:
+    """界面运行期切语言后，重算模块级文案（导入时按当时语言算好的）。"""
+    global _BUSY_TEXT
+    _BUSY_TEXT = i18n.t("device.busy")
