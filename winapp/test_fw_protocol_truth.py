@@ -7,6 +7,8 @@
 - 回流焊电源前提 100W/140W（更新日志 V1.7 + 固件 0x3DC3A）
 - payload[5] 是常量 2（0x3CF4C/0x3D182）
 """
+import os
+os.environ.setdefault("HP20_LANG", "zh_CN")  # 测试断言中文文案；固定语言，避免随主机语言漂移
 import unittest
 
 import framing

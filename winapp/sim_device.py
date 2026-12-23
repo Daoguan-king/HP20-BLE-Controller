@@ -12,6 +12,7 @@ import asyncio
 import framing
 import hp20_commands as hc
 from transport import ScanResult, Transport
+import i18n
 
 
 class Hp20SimCore:
@@ -232,13 +233,13 @@ class SimTransport(Transport):
 
     def __init__(self, core: Hp20SimCore | None = None, latency: float = 0.01,
                  tick_dt: float = 0.02, ack_payload: str = "one",
-                 name: str = "HP20 模拟加热台") -> None:
+                 name: str | None = None) -> None:
         super().__init__()
         self.core = core or Hp20SimCore()
         self.latency = latency
         self.tick_dt = tick_dt
         self.ack_payload = ack_payload
-        self.name = name
+        self.name = name or i18n.t("sim.name")
         self.connect_count = 0
         self._connected = False
         self._task: asyncio.Task | None = None
@@ -247,7 +248,7 @@ class SimTransport(Transport):
 
     # ---------------------------------------------------------------- 接口
     def describe(self) -> str:
-        return "模拟设备(进程内)"
+        return i18n.t("sim.describe")
 
     @property
     def is_connected(self) -> bool:
@@ -255,23 +256,25 @@ class SimTransport(Transport):
 
     @property
     def char_summary(self) -> list[str]:
-        return ["(模拟) 0000fff1 notify+write-without-response / fff2 notify / fff3 write"]
+        return [i18n.t("sim.chars")]
 
     async def scan(self, timeout: float = 1.0) -> list[ScanResult]:
         await asyncio.sleep(min(timeout, 0.05))
-        return [ScanResult(self.ADDRESS, self.name, -40, "sim", "进程内模拟设备，无需蓝牙")]
+        return [ScanResult(self.ADDRESS, self.name, -40, "sim", i18n.t("sim.detail"))]
 
     async def find_by_address(self, address: str, timeout: float = 10.0):
         await asyncio.sleep(min(timeout, 0.01))
         if (address or "").lower() != self.ADDRESS.lower():
             return None
-        return ScanResult(self.ADDRESS, self.name, -40, "sim", "按地址命中(模拟)")
+        return ScanResult(self.ADDRESS, self.name, -40, "sim",
+                          i18n.t("sim.hit_by_address"))
 
     async def connect_direct(self, address: str, timeout: float = 5.0) -> None:
         # 模拟"这台设备不存在"：直连不存在的地址必须失败，好让上层走完三段式
         if (address or "").lower() != self.ADDRESS.lower():
-            raise RuntimeError(f"模拟设备直连失败：无此设备 {address}")
-        await self.connect(ScanResult(address, "(模拟直连)", None, "sim"), timeout)
+            raise RuntimeError(i18n.t("sim.direct_fail", address=address))
+        await self.connect(ScanResult(address, i18n.t("sim.name_direct"), None, "sim"),
+                           timeout)
 
     async def connect(self, target=None, timeout: float = 5.0) -> None:
         await asyncio.sleep(self.latency)
@@ -280,7 +283,8 @@ class SimTransport(Transport):
         self._parser.reset()
         loop = asyncio.get_running_loop()
         self._task = loop.create_task(self._ticker())
-        self._emit_system(f"模拟设备已连接：{self.name}（第 {self.connect_count} 次）")
+        self._emit_system(i18n.t("sim.connected", name=self.name,
+                                 n=self.connect_count))
 
     async def disconnect(self) -> None:
         self._connected = False
@@ -294,7 +298,7 @@ class SimTransport(Transport):
 
     async def write(self, data: bytes) -> None:
         if not self._connected:
-            raise RuntimeError("模拟设备未连接")
+            raise RuntimeError(i18n.t("sim.not_connected"))
         self.last_tx = bytes(data)
         for frame in self._parser.feed(data):
             replies = self.core.handle(frame, self.ack_payload)
@@ -304,8 +308,9 @@ class SimTransport(Transport):
                     self._deliver(reply)
 
     # ---------------------------------------------------------------- 断链模拟
-    def simulate_disconnect(self, reason: str = "模拟断线(设备侧断开)") -> None:
+    def simulate_disconnect(self, reason: str | None = None) -> None:
         """像真机那样突然掉线：停止时钟并把 on_disconnect 抛给上层。"""
+        reason = reason or i18n.t("sim.disconnect_reason")
         self._connected = False
         task, self._task = self._task, None
         if task is not None:

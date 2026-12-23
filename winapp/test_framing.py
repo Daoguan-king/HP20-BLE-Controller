@@ -1,4 +1,6 @@
 """组帧/LRC/长度驱动解析 —— 用协议文档里的真实帧做硬断言。"""
+import os
+os.environ.setdefault("HP20_LANG", "zh_CN")  # 测试断言中文文案；固定语言，避免随主机语言漂移
 import unittest
 
 import framing

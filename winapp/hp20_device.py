@@ -17,8 +17,9 @@ from typing import Callable
 import framing
 import hp20_commands as hc
 from transport import Transport
+import i18n
 
-_BUSY_TEXT = "指令任务繁忙，拒绝重复调用"
+_BUSY_TEXT = i18n.t("device.busy")
 
 
 @dataclass
@@ -168,12 +169,13 @@ class Hp20Device:
         info = await self.identify()
         if info is None or not info.is_hp20:
             self.open_failure = "no_reply" if info is None else "not_hp20"
-            self._system("未启动轮询：" + ("识别命令 0x00 无应答" if info is None else
-                                          f"{info.device_type} 不是 HP20"))
+            self._system(i18n.t("device.poll_not_started", reason=(
+                i18n.t("device.poll_not_started_no_reply") if info is None
+                else i18n.t("device.poll_not_started_not_hp20", type=info.device_type))))
             return False
         loop = asyncio.get_running_loop()
         self._tasks = [loop.create_task(self._poller(), name="hp20-poller")]
-        self._system(f"轮询已启动（{self.poll_interval * 1000:.0f} ms）")
+        self._system(i18n.t("device.poll_started", ms=self.poll_interval * 1000))
         return True
 
     async def close(self) -> None:
@@ -186,7 +188,7 @@ class Hp20Device:
             except (asyncio.CancelledError, Exception):  # noqa: BLE001
                 pass
         self._tasks = []
-        self._fail_pending("已关闭", cancel=True)
+        self._fail_pending(i18n.t("device.closed_reason"), cancel=True)
         self.transport.on_data = None
         self.transport.on_disconnect = None
 
@@ -209,29 +211,31 @@ class Hp20Device:
     async def identify(self) -> DeviceInfo | None:
         frame = await self.request_frame(
             hc.frame_identify(dev_id=self.dev_id, family=self.family),
-            hc.CMD_IDENTIFY, "识别/读型号", pause_poll=False)
+            hc.CMD_IDENTIFY, i18n.t("device.desc.identify"), pause_poll=False)
         if frame is None:
-            self._system("识别失败：命令 0x00 无应答")
+            self._system(i18n.t("device.identify_failed_no_reply"))
             self.identified = False
             return None
         if len(frame.payload) < 2:
-            self._system(f"识别失败：应答 payload 不足 2 字节（{frame.hex()}）")
+            self._system(i18n.t("device.identify_failed_short", hex=frame.hex()))
             self.identified = False
             return None
         if frame.dev_header != hc.DEV_HEADER:
             # 真机识别应答的设备头是 FF FF，型号只看 payload 前两字节
-            self._system(f"握手应答设备头 0x{frame.dev_header:04X}，"
-                         f"型号按 payload {framing.to_hex(frame.payload[:2])} 判定")
+            self._system(i18n.t("device.identify_header_note", header=frame.dev_header,
+                                payload=framing.to_hex(frame.payload[:2])))
         header = frame.payload[0] | (frame.payload[1] << 8)
         is_hp20 = header == hc.DEV_HEADER
-        info = DeviceInfo(header, hc.DEV_TYPES.get(header, f"未知(0x{header:04X})"), is_hp20)
+        info = DeviceInfo(header, hc.DEV_TYPES.get(
+            header, i18n.t("device.unknown_type", header=header)), is_hp20)
         self.info, self.identified, self.hp20 = info, True, is_hp20
         if is_hp20:
-            self._system(f"设备识别成功：{info.device_type} (0x{header:04X})")
+            self._system(i18n.t("device.identified_ok", type=info.device_type,
+                                header=header))
         else:
             self._blocked = True
-            self._system(f"设备识别：{info.device_type} (0x{header:04X}) —— 非 HP20，"
-                         f"已停止发送任何命令")
+            self._system(i18n.t("device.identified_not_hp20", type=info.device_type,
+                                header=header))
         cb = self.on_identified
         if cb is not None:
             cb(info)
@@ -250,7 +254,7 @@ class Hp20Device:
         """
         if self._blocked:
             if cmd != hc.CMD_IDENTIFY:
-                self._system(f"非 HP20 设备，忽略命令 0x{cmd:02X}")
+                self._system(i18n.t("device.ignored_not_hp20", cmd=cmd))
             return None
         if internal:
             if self._cmd_inflight or self._poll_paused or self._lock.locked():
@@ -262,7 +266,8 @@ class Hp20Device:
             pass
         elif self._cmd_inflight:
             self.stats.busy_rejects += 1
-            self._system(f"{_BUSY_TEXT}: {description or f'0x{cmd:02X}'}")
+            self._system(i18n.t("device.busy_cmd", busy=_BUSY_TEXT,
+                                desc=description or f"0x{cmd:02X}"))
             return None
         else:
             self._cmd_inflight = True
@@ -288,7 +293,7 @@ class Hp20Device:
         """
         if self._cmd_inflight or self._slot_depth:
             self.stats.busy_rejects += 1
-            self._system(f"{_BUSY_TEXT}: {description}")
+            self._system(i18n.t("device.busy_cmd", busy=_BUSY_TEXT, desc=description))
             yield False
             return
         self._cmd_inflight = True
@@ -335,24 +340,27 @@ class Hp20Device:
                 if (self.require_nonempty_ack and cmd != hc.CMD_IDENTIFY
                         and len(reply.payload) < hc.ACK_MIN_PAYLOAD):
                     self.stats.empty_acks += 1
-                    self._system(f"应答 payload 为空（cmd 0x{cmd:02X}）：{description} 按失败处理")
+                    self._system(i18n.t("device.empty_reply", cmd=cmd, desc=description))
                     if attempt + 1 >= attempts:
                         return None
                     continue
                 if cmd in hc.WRITE_CMDS and reply.payload and reply.payload[0] != hc.ACK_OK:
                     # 固件写命令的应答是 1 字节状态码（0=成功/1=长度或参数错），不是"有应答就成功"
-                    self._system(f"设备拒绝命令 0x{cmd:02X}（应答码 {reply.payload[0]}）：{description}")
+                    self._system(i18n.t("device.rejected", cmd=cmd,
+                                        code=reply.payload[0], desc=description))
                     return None
                 return reply
             self.stats.timeouts += 1
             if attempt + 1 < attempts:
                 self.stats.retries += 1
-                self._system(f"应答超时，重试 {attempt + 1}/{attempts - 1}：{description}")
+                self._system(i18n.t("device.timeout_retry", n=attempt + 1,
+                                    total=attempts - 1, desc=description))
             else:
                 # 彻底放弃这条请求：它的应答迟早还会落进 inbox，记欠账让下一次丢弃它。
                 # 重试期间不记 —— 那时同 cmd 的下一帧更可能是重试自己换来的应答。
                 self._arm_stale(cmd)
-                self._system(f"应答超时 {self.timeout * 1000:.0f} ms：{description}")
+                self._system(i18n.t("device.timeout", ms=self.timeout * 1000,
+                                    desc=description))
         return None
 
     async def _await_response(self, cmd: int) -> framing.Frame | None:
@@ -396,26 +404,29 @@ class Hp20Device:
         if time.monotonic() >= expiry:
             return False                     # 欠账过期：那条应答大概永远不来了
         self.stats.stale_replies += 1
-        self._system(f"丢弃 cmd 0x{cmd:02X} 的迟到应答（上一条请求已超时，不能顶替本次）")
+        self._system(i18n.t("device.stale_dropped", cmd=cmd))
         return True
 
     # ---------------------------------------------------------------- 命令
     async def poll_once(self) -> bool:
         return await self.request_frame(
             hc.frame_realtime(dev_id=self.dev_id, family=self.family),
-            hc.CMD_REALTIME, "读实时状态", pause_poll=False, internal=True) is not None
+            hc.CMD_REALTIME, i18n.t("device.desc.read_status"), pause_poll=False,
+            internal=True) is not None
 
     async def set_thermostat(self, index: int, temp_c: int) -> bool:
-        what = "T5 目标温度" if index == hc.TARGET_INDEX else f"T{index + 1}"
+        what = (i18n.t("device.desc.t5_target") if index == hc.TARGET_INDEX
+                else f"T{index + 1}")
         frame = hc.frame_set_thermostat(index, temp_c, dev_id=self.dev_id,
                                         family=self.family)
         return await self.request_frame(frame, hc.CMD_SET_THERMOSTAT,
-                                        f"设置{what} {temp_c}℃") is not None
+                                        i18n.t("device.desc.set_thermostat", what=what,
+                                               temp=temp_c)) is not None
 
     async def set_preheat(self, channel: int) -> bool:
         return await self.request_frame(
             hc.frame_set_preheat(channel, dev_id=self.dev_id, family=self.family),
-            hc.CMD_SET_PREHEAT, f"启动预热通道 T{channel + 1}") is not None
+            hc.CMD_SET_PREHEAT, i18n.t("device.desc.start_preheat", ch=channel + 1)) is not None
 
     async def start_heating(self, channel: int,
                             target_c: int | None = None) -> StartHeatingResult:
@@ -427,27 +438,35 @@ class Hp20Device:
         两帧必须在**同一个事务槽**里（_command_slot）：否则用户在这两步之间点
         「停止加热」，0x05[3] 先停热、随后的 0x03 又把目标写回去 —— **停止被静默撤销**。
         """
-        label = f"开始加热 T{channel + 1}" + ("" if target_c is None else f" @ {target_c}℃")
+        label = (i18n.t("device.desc.start_heating", ch=channel + 1) if target_c is None
+                 else i18n.t("device.desc.start_heating_custom", ch=channel + 1,
+                             target=target_c))
         async with self._command_slot(label) as ok:
             if not ok:
-                return StartHeatingResult(False, None, target_c, "已有命令在途，未下发")
+                return StartHeatingResult(False, None, target_c,
+                                          i18n.t("device.start_busy"))
             if not await self.set_preheat(channel):
-                return StartHeatingResult(False, None, target_c, "选挡位失败")
+                return StartHeatingResult(False, None, target_c,
+                                          i18n.t("device.start_channel_fail"))
             if target_c is None:
                 return StartHeatingResult(True, None, target_c, "")
             preset = self._preset_of(channel)
             if preset is not None and int(target_c) == int(preset):
-                self._system(f"目标 {target_c}℃ 与 T{channel + 1} 预设相同，无需覆盖")
+                self._system(i18n.t("device.preset_same", target=target_c,
+                                    ch=channel + 1))
                 return StartHeatingResult(True, None, target_c, "")
-            self._system(f"下发自定义目标 {target_c}℃（0x05 已把目标设为 T{channel + 1} "
-                         f"预设 {preset}℃）" if preset is not None else
-                         f"下发自定义目标 {target_c}℃（0x05 已选挡位 T{channel + 1}）")
+            self._system(
+                i18n.t("device.custom_target_overrides_preset", target=target_c,
+                       ch=channel + 1, preset=preset) if preset is not None
+                else i18n.t("device.custom_target_after_channel", target=target_c,
+                            ch=channel + 1))
             if await self.set_thermostat(hc.TARGET_INDEX, target_c):
                 return StartHeatingResult(True, True, target_c, "")
-            return StartHeatingResult(True, False, target_c,
-                                      f"已选挡位 T{channel + 1}"
-                                      + (f" 并按预设 {preset}℃ 加热" if preset is not None else "")
-                                      + "，但自定义目标未下发")
+            return StartHeatingResult(
+                True, False, target_c,
+                i18n.t("device.partial_message_with_preset", ch=channel + 1,
+                       preset=preset) if preset is not None
+                else i18n.t("device.partial_message", ch=channel + 1))
 
     def _preset_of(self, channel: int) -> int | None:
         if not self.presets or not 0 <= channel < len(self.presets):
@@ -462,18 +481,18 @@ class Hp20Device:
         帧字节 AF 09 02 05 01 03 3D（与 A1 JSON 的「启动 T4」示例一致）。
         物理面板按钮仍是最终保障。
         """
-        self._system("停止加热：选 T4 停止通道（0x05 [3]，等价官方 APP 的停止，面板会显示 T3）")
+        self._system(i18n.t("device.stop_heating"))
         return await self.set_preheat(hc.STOP_CHANNEL)
 
     async def stop_heating_by_target(self) -> bool:
         """停止加热（备用路径）：把 T5 目标温度设成 0℃（0x03 index=4）。"""
-        self._system("停止加热（备用）：目标温度置 0（0x03 index=4）")
+        self._system(i18n.t("device.stop_heating_backup"))
         return await self.set_thermostat(hc.TARGET_INDEX, hc.STOP_TARGET_TEMP)
 
     async def read_presets(self, internal: bool = False) -> list[int] | None:
         frame = await self.request_frame(
             hc.frame_get_thermostat(dev_id=self.dev_id, family=self.family),
-            hc.CMD_GET_THERMOSTAT, "读 T1..T4 预设", internal=internal)
+            hc.CMD_GET_THERMOSTAT, i18n.t("device.desc.read_presets"), internal=internal)
         values = hc.unpack_i16(frame.payload, 4) if frame is not None else None
         if values:
             self.presets = values
@@ -483,7 +502,7 @@ class Hp20Device:
     async def read_reflow(self, internal: bool = False) -> list[int] | None:
         frame = await self.request_frame(
             hc.frame_get_reflow(dev_id=self.dev_id, family=self.family),
-            hc.CMD_GET_REFLOW, "读回流曲线", internal=internal)
+            hc.CMD_GET_REFLOW, i18n.t("device.desc.read_reflow"), internal=internal)
         values = hc.unpack_u16(frame.payload, 8) if frame is not None else None
         if values:
             self.reflow = values
@@ -493,12 +512,12 @@ class Hp20Device:
     async def write_reflow(self, values) -> bool:
         return await self.request_frame(
             hc.frame_set_reflow(values, dev_id=self.dev_id, family=self.family),
-            hc.CMD_SET_REFLOW, "写回流曲线") is not None
+            hc.CMD_SET_REFLOW, i18n.t("device.desc.write_reflow")) is not None
 
     async def read_repair(self, internal: bool = False) -> list[int] | None:
         frame = await self.request_frame(
             hc.frame_get_repair(dev_id=self.dev_id, family=self.family),
-            hc.CMD_GET_REPAIR, "读维修参数", internal=internal)
+            hc.CMD_GET_REPAIR, i18n.t("device.desc.read_repair"), internal=internal)
         values = hc.unpack_u16(frame.payload, 8) if frame is not None else None
         if values:
             self.repair = values
@@ -508,7 +527,7 @@ class Hp20Device:
     async def write_repair(self, values) -> bool:
         return await self.request_frame(
             hc.frame_set_repair(values, dev_id=self.dev_id, family=self.family),
-            hc.CMD_SET_REPAIR, "写维修参数") is not None
+            hc.CMD_SET_REPAIR, i18n.t("device.desc.write_repair")) is not None
 
     async def _write_only(self, frame: bytes, cmd: int, description: str) -> None:
         """只写不等应答。专给固件里“第一次不回帧”的两阶段命令用（目前只有 0x09）。
@@ -525,7 +544,7 @@ class Hp20Device:
             await self.transport.write(frame)
             self.stats.tx_frames += 1
             self._last_write = time.monotonic()
-        self._system(f"已发送（不等应答，固件该阶段不回帧）：{description}")
+        self._system(i18n.t("device.write_only_sent", desc=description))
 
     async def read_name(self, internal: bool = False) -> str | None:
         """读蓝牙名 —— 固件是**两阶段**（0x18976-0x189A0）：
@@ -535,13 +554,13 @@ class Hp20Device:
         所以单发一次必然超时 —— 这里按固件语义：第 1 帧只写，第 2 帧正常等应答。
         """
         await self._write_only(hc.frame_get_name(dev_id=self.dev_id, family=self.family),
-                               hc.CMD_GET_NAME, "读蓝牙名（阶段 1：触发 CBN）")
+                               hc.CMD_GET_NAME, i18n.t("device.desc.read_name_stage1"))
         await asyncio.sleep(hc.NAME_STAGE_DELAY_S)
         frame = await self.request_frame(
             hc.frame_get_name(dev_id=self.dev_id, family=self.family),
-            hc.CMD_GET_NAME, "读蓝牙名（阶段 2：取 CBN 结果）", internal=internal)
+            hc.CMD_GET_NAME, i18n.t("device.desc.read_name_stage2"), internal=internal)
         if frame is None:
-            self._system("读蓝牙名：阶段 2 无应答（BLE 模组可能未就绪）")
+            self._system(i18n.t("device.name_stage2_no_reply"))
             return None
         name = hc.decode_name(frame.payload)
         self.device_name = name
@@ -551,17 +570,19 @@ class Hp20Device:
     async def write_name(self, name: str) -> bool:
         return await self.request_frame(
             hc.frame_set_name(name, dev_id=self.dev_id, family=self.family),
-            hc.CMD_SET_NAME, f"写蓝牙名 {name}") is not None
+            hc.CMD_SET_NAME, i18n.t("device.desc.write_name", name=name)) is not None
 
     async def send_raw(self, data: bytes) -> bool:
         """原始帧发送：能识别出 cmd 就按事务等应答，否则只写不等。"""
         data = bytes(data)
         if len(data) >= 6 and data[0] in (framing.REQ_HEADER, framing.RESP_HEADER):
             cmd = data[3]
-            return await self.request(cmd, data[5:-1], "原始帧发送", raw=data) is not None
+            return await self.request(cmd, data[5:-1], i18n.t("device.desc.raw_send"),
+                                      raw=data) is not None
         if self._cmd_inflight:
             self.stats.busy_rejects += 1
-            self._system(f"{_BUSY_TEXT}: 原始字节")
+            self._system(i18n.t("device.busy_cmd", busy=_BUSY_TEXT,
+                                desc=i18n.t("raw.bytes")))
             return False
         self._cmd_inflight = True
         self._poll_paused = True
@@ -588,7 +609,7 @@ class Hp20Device:
             except asyncio.CancelledError:
                 raise
             except Exception as exc:  # noqa: BLE001
-                self._system(f"轮询异常：{exc}")
+                self._system(i18n.t("device.poll_exception", exc=exc))
             delay = next_due - loop.time()
             next_due += self.poll_interval
             if delay > 0:
@@ -604,7 +625,7 @@ class Hp20Device:
             self._refresh_attempts += 1
             if self._refresh_attempts >= 3:
                 self._refresh_pending = False
-                self._system("预设/维修参数补读连续失败，先放弃")
+                self._system(i18n.t("device.refresh_give_up"))
             return
         await self.read_repair(internal=True)
         self._refresh_pending = False
@@ -638,7 +659,7 @@ class Hp20Device:
         status = hc.parse_realtime(frame.payload)
         if status is None:
             self.stats.bad_status += 1
-            self._system(f"状态帧 payload 不足 11 字节({len(frame.payload)})")
+            self._system(i18n.t("device.status_short", n=len(frame.payload)))
             return
         mode_changed = (self._last_mode is not None
                         and status.effective_mode != self._last_mode)
@@ -673,7 +694,7 @@ class Hp20Device:
         self._inbox.clear()
         self._stale.clear()
         if not cancel:
-            self._system(f"链路中断：{reason}")
+            self._system(i18n.t("device.link_down", reason=reason))
 
     def _emit_frame(self, direction: str, data: bytes) -> None:
         cb = self.on_frame

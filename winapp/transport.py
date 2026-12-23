@@ -12,6 +12,8 @@ import threading
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+import i18n
+
 try:  # bleak 只服务真实 BLE; 缺失时 --sim 仍应可用
     from bleak import BleakClient, BleakScanner
     from bleak.backends.device import BLEDevice
@@ -114,7 +116,7 @@ class BleTransport(Transport):
         self._chars: list[str] = []
 
     def describe(self) -> str:
-        return "蓝牙模式"
+        return i18n.t("transport.bluetooth_mode")
 
     @property
     def is_connected(self) -> bool:
@@ -127,7 +129,7 @@ class BleTransport(Transport):
     # ------------------------------------------------------------------ 扫描
     async def scan(self, timeout: float = 6.0) -> list[ScanResult]:
         if BleakScanner is None:
-            raise TransportError(f"bleak 不可用: {BLEAK_ERR}")
+            raise TransportError(i18n.t("transport.no_bleak", err=BLEAK_ERR))
         found = await BleakScanner.discover(timeout=timeout, return_adv=True)
         results: list[ScanResult] = []
         items = found.items() if isinstance(found, dict) else [(d.address, (d, None)) for d in found]
@@ -139,7 +141,8 @@ class BleTransport(Transport):
             rssi = getattr(adv, "rssi", None) if adv is not None else None
             uuids = list(getattr(adv, "service_uuids", []) or []) if adv is not None else []
             detail = ", ".join(uuids[:4])
-            results.append(ScanResult(address, name or "(未命名)", rssi, "ble", detail, device))
+            results.append(ScanResult(address, name or i18n.t("transport.unnamed"),
+                                      rssi, "ble", detail, device))
             self._known[address] = device
         results.sort(key=lambda r: (r.rssi if r.rssi is not None else -999), reverse=True)
         return results
@@ -148,33 +151,34 @@ class BleTransport(Transport):
     async def connect(self, target: ScanResult | str | None = None,
                       timeout: float = 20.0) -> None:
         if BleakClient is None:
-            raise TransportError(f"bleak 不可用: {BLEAK_ERR}")
+            raise TransportError(i18n.t("transport.no_bleak", err=BLEAK_ERR))
         address = target.address if isinstance(target, ScanResult) else (target or "")
         if not address:
-            raise TransportError("未指定设备地址")
+            raise TransportError(i18n.t("transport.no_address"))
         await self._open_client(self._known.get(address, address), address, timeout)
 
     async def connect_direct(self, address: str, timeout: float = 20.0) -> None:
         """第 2 段：直接用地址字符串建 BleakClient（真机实测：扫描扫不到也能连上）。"""
         if not address:
-            raise TransportError("未指定设备地址")
+            raise TransportError(i18n.t("transport.no_address"))
         await self._open_client(address, address, timeout)
 
     async def find_by_address(self, address: str, timeout: float = 10.0) -> ScanResult | None:
         """第 1 段：BleakScanner.find_device_by_address（走系统缓存，不需要设备在广播）。"""
         if BleakScanner is None:
-            raise TransportError(f"bleak 不可用: {BLEAK_ERR}")
+            raise TransportError(i18n.t("transport.no_bleak", err=BLEAK_ERR))
         try:
             device = await BleakScanner.find_device_by_address(address, timeout=timeout)
         except Exception as exc:  # noqa: BLE001  找不到时 bleak 会抛 DeviceNotFound
             if "not found" in str(exc).lower() or "NotFound" in type(exc).__name__:
                 return None
-            raise TransportError(f"按地址查找失败: {exc}") from exc
+            raise TransportError(i18n.t("transport.scan_fail", exc=exc)) from exc
         if device is None:
             return None
         self._known[address] = device
-        return ScanResult(device.address, getattr(device, "name", None) or "(未命名)",
-                          None, "ble", "系统缓存地址", device)
+        return ScanResult(device.address,
+                          getattr(device, "name", None) or i18n.t("transport.unnamed"),
+                          None, "ble", i18n.t("transport.cached_address"), device)
 
     async def _open_client(self, target: Any, address: str, timeout: float) -> None:
         # 兜底：上一次的残留（哪怕是半死客户端）必须先清掉，否则每失败一次就在
@@ -208,11 +212,11 @@ class BleTransport(Transport):
             chars, ("notify", "indicate"))
         write = self._pick_uuid(chars, self.write_uuid) or self._pick_props(
             chars, ("write-without-response",)) or self._pick_props(chars, ("write",))
-        table = "\n".join(self._chars) or "(未发现特征)"
+        table = "\n".join(self._chars) or i18n.t("transport.no_chars")
         if notify is None:
-            raise TransportError(f"未发现任何 notify/indicate 特征。设备特征表:\n{table}")
+            raise TransportError(i18n.t("transport.notify_missing", table=table))
         if write is None:
-            raise TransportError(f"未发现任何 write 特征。设备特征表:\n{table}")
+            raise TransportError(i18n.t("transport.write_missing", table=table))
         if len(notify.properties or []) and "write-without-response" in (
                 getattr(notify, "properties", []) or []):
             self.write_with_response = False
@@ -256,12 +260,12 @@ class BleTransport(Transport):
             if notify is not None and client.is_connected:
                 await client.stop_notify(notify)
         except Exception as exc:  # noqa: BLE001
-            self._system(f"停止通知时异常(已忽略): {exc}")
+            self._system(i18n.t("transport.stop_notify_err", exc=exc))
         try:
             if client.is_connected:
                 await client.disconnect()
         except Exception as exc:  # noqa: BLE001
-            self._system(f"断开时异常(已忽略): {exc}")
+            self._system(i18n.t("transport.disconnect_err", exc=exc))
 
     def _clear_refs(self) -> None:
         """只清引用（同步版本）：bleak 的断链回调是同步的，那里不能 await。"""
@@ -272,7 +276,7 @@ class BleTransport(Transport):
 
     async def write(self, data: bytes) -> None:
         if not self.is_connected:
-            raise TransportError("未连接")
+            raise TransportError(i18n.t("transport.not_connected"))
         await self._client.write_gatt_char(self._write_char, bytes(data),
                                           response=self.write_with_response)
 
@@ -285,10 +289,10 @@ class BleTransport(Transport):
     def _on_disconnected(self, _client: Any) -> None:
         # 走同一套清理（同步版本）：旧客户端已经掉了，引用绝不能留着
         self._clear_refs()
-        self._system("链路已断开")
+        self._system(i18n.t("transport.link_down"))
         cb = self.on_disconnect
         if cb is not None:
-            cb("链路已断开")
+            cb(i18n.t("transport.link_down"))
 
     def _system(self, text: str) -> None:
         cb = self.on_system
@@ -320,7 +324,7 @@ class AsyncRunner:
         """fn 是 async 可调用对象; 协程在 IO 线程内创建, 避免跨线程持有协程。"""
         fut: concurrent.futures.Future = concurrent.futures.Future()
         if not self._started:
-            raise RuntimeError("AsyncRunner 未启动")
+            raise RuntimeError(i18n.t("transport.wait_async_not_started"))
 
         def _create() -> None:
             if fut.cancelled():

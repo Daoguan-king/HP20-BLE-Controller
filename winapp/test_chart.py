@@ -1,4 +1,6 @@
 """图表几何 / 双轴数据准备 / 百分条 / 取点 —— 纯函数单测（不需要 tkinter）。"""
+import os
+os.environ.setdefault("HP20_LANG", "zh_CN")  # 测试断言中文文案；固定语言，避免随主机语言漂移
 import time
 import unittest
 

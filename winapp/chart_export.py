@@ -13,6 +13,8 @@
 """
 from __future__ import annotations
 
+import i18n
+
 import os
 import time
 from typing import Sequence
@@ -73,8 +75,7 @@ def _title(samples: Sequence[chart.Sample], device_name: str) -> str:
     fmt = "%H:%M:%S" if span >= 60 else "%M:%S"
     lo = time.strftime(fmt, time.localtime(t0))
     hi = time.strftime(fmt, time.localtime(t1))
-    return (f"HP20 加热曲线 · 设备 {device_name} · {lo} ~ {hi} · "
-            f"{len(samples)} 样本")
+    return i18n.t("export.title", device=device_name, lo=lo, hi=hi, n=len(samples))
 
 
 def _measure(draw, text: str, font) -> tuple[float, float]:
@@ -114,7 +115,9 @@ def _draw_header(draw, lay, width, scale, title: str, font_title, font_small):
     """标题（左上）+ 图例（右上）；放不下就先缩小图例字号，再换行，绝不压到绘图区。"""
     title_w, title_h = _draw_text(draw, (lay.left, 6 * scale / 2), title,
                                   font_title, "#111111")
-    items = ((COLOR_TEMP, "实测温度"), (COLOR_TARGET, "目标温度"), (COLOR_POWER, "输出功率"))
+    items = ((COLOR_TEMP, i18n.t("export.legend_temp")),
+             (COLOR_TARGET, i18n.t("export.legend_target")),
+             (COLOR_POWER, i18n.t("export.legend_power")))
     swatch = 18 * scale / 2
     gap = 8 * scale / 2
     font_legend = font_small
@@ -181,7 +184,7 @@ def render_png(path: str, samples: Sequence[chart.Sample], device_name: str = "H
                scale: int = SCALE) -> tuple[int, int]:
     """离屏渲染 PNG，返回 (宽, 高) 像素。Pillow 不可用时抛 RuntimeError。"""
     if Image is None:
-        raise RuntimeError(f"Pillow 不可用: {PILLOW_ERR}")
+        raise RuntimeError(i18n.t("export.pillow_missing", err=PILLOW_ERR))
     samples = list(samples)
     width = int(BASE_W * scale)
     height = int(BASE_H * scale)
@@ -297,18 +300,18 @@ def save_chart(path: str, samples: Sequence[chart.Sample], device_name: str = "H
     """
     samples = list(samples)
     if len(samples) < 2:
-        return False, "没有数据可保存：先让设备上报几帧再试"
+        return False, i18n.t("chart.no_data")
     ext = os.path.splitext(path)[1].lower()
     try:
         if ext == ".svg":
             width, height = render_svg(path, samples, device_name=device_name)
-            return True, f"已保存 SVG 图表 {path}（{width}×{height}）"
+            return True, i18n.t("export.saved_svg", path=path, w=width, h=height)
         if Image is None:
             svg_path = os.path.splitext(path)[0] + ".svg"
             width, height = render_svg(svg_path, samples, device_name=device_name)
-            return True, (f"Pillow 不可用（{PILLOW_ERR}），已改存 SVG：{svg_path}"
-                          f"（{width}×{height}）")
+            return True, i18n.t("export.saved_svg_fallback", err=PILLOW_ERR, path=svg_path,
+                                w=width, h=height)
         width, height = render_png(path, samples, device_name=device_name)
-        return True, f"已保存 PNG 图表 {path}（{width}×{height}, {DPI} DPI）"
+        return True, i18n.t("export.saved_png", path=path, w=width, h=height, dpi=DPI)
     except Exception as exc:  # noqa: BLE001
-        return False, f"保存图表失败：{exc}"
+        return False, i18n.t("export.failed", exc=exc)

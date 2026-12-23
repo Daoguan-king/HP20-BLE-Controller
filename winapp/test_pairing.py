@@ -5,6 +5,8 @@
 超时后迟到的应答会在本次写完之后落进 inbox，被当成「本次应答」返回 —— 0.125s 轮询遇上
 真机 0.7~1.5s 的延迟应答，界面显示的永远是上一次的温度（数据系统性差一拍）。
 """
+import os
+os.environ.setdefault("HP20_LANG", "zh_CN")  # 测试断言中文文案；固定语言，避免随主机语言漂移
 import time
 import unittest
 

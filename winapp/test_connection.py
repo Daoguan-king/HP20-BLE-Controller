@@ -1,4 +1,6 @@
 """连接/重连状态机：退避序列、扫不到提示、断线自动重连、取消、总预算。"""
+import os
+os.environ.setdefault("HP20_LANG", "zh_CN")  # 测试断言中文文案；固定语言，避免随主机语言漂移
 import asyncio
 import time
 import unittest

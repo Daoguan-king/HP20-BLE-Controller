@@ -18,6 +18,8 @@
 - 原始帧控制台（可暂停/恢复自动滚动）+ **诊断面板**：把任意一帧按字节逐段解析（也可从控制台点选历史帧钉住查看）
 - CSV 记录（完整 14 列中文表头 / 简洁 3 列）与 **无损 PNG/SVG 折线图导出**
 - 输入校验：温度 40–350℃；回流焊/维修各字段范围严格按设备手册
+- **多语言界面**：默认跟随 Windows 首选语言（中文系统即中文，其余英文），第一次打开就是对应语言；
+  文案全部在 `winapp/lang/zh_CN.json` / `en.json`（Minecraft 模组式键值表）
 
 ## 环境要求
 
@@ -33,8 +35,18 @@ python winapp\atk_hp20.py --address AA:BB:CC:DD:EE:FF
 python winapp\atk_hp20.py --probe   AA:BB:CC:DD:EE:FF   # 只读自检（退出码 0/1/2）
 python winapp\atk_hp20.py --sim                          # 内置模拟设备，无硬件也能体验
 python winapp\atk_hp20.py --selftest                     # 44 项端到端自检
-python -m unittest discover -s winapp -p "test_*.py"     # 单元测试（484 项）
+python -m unittest discover -s winapp -p "test_*.py"     # 单元测试（497 项）
 ```
+
+## 多语言（i18n）
+
+界面文案全部来自 `winapp/lang/*.json`：点分键 → 文案（如 `"tab.monitor": " Monitor "`），`{name}` 是占位符。
+和 Minecraft 模组的 lang 文件一个套路。
+
+- **默认语言**：启动时读取 Windows 首选语言列表（`GetUserPreferredUILanguages`），`zh*` → `zh_CN`，其余 → `en`；
+- **指定语言**：命令行 `--lang en` / `--lang zh_CN`，或环境变量 `HP20_LANG=en`；
+- **覆盖文案**：在 exe 同目录建 `lang/en.json`，只写想改的键即可（按键覆盖合并）；`HP20_LANG_DIR` 可指定额外目录；
+- **新增语言**：复制 `en.json` 翻译后存为 `lang/<语言码>.json`，并把语言码加进 `winapp/i18n.py` 的 `SUPPORTED` 与 `normalize_lang`。
 
 ## 打包成免安装 exe
 
@@ -84,6 +96,7 @@ powershell -ExecutionPolicy Bypass -File packaging\build.ps1
 - 回流焊写入前做功率前提检查（<100 W 电源功率过低不予写入，<140 W 给出友情提示）；
 - 断线清空读数显示；连接中禁止再起一套连接流程（按钮状态以 ConnectionManager 为唯一真源）；
 - 状态帧字段按固件纠偏：`[2]` 是功率设置值、`[5]` 是协议常量、模式没有 8、`0x29BF` 是计时溢出。
+- **多语言界面（i18n）**：全部界面文案迁入 `winapp/lang/zh_CN.json` / `en.json`；默认语言跟随 Windows 首选语言列表，首次打开自动切换（`--lang` / `HP20_LANG` 可指定，exe 同目录 `lang/*.json` 可按键覆盖）。
 
 ## 许可
 

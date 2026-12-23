@@ -6,6 +6,8 @@
 一次就新建 BleakClient 覆盖旧的，GATT 句柄留在 Windows BLE 栈里 ——
 「第一次能连，之后越连越连不上，重启软件才好」。
 """
+import os
+os.environ.setdefault("HP20_LANG", "zh_CN")  # 测试断言中文文案；固定语言，避免随主机语言漂移
 import unittest
 from unittest import mock
 

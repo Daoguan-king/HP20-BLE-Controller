@@ -4,6 +4,8 @@
 1~2 W 的静态读数（docs/hp20_extra_findings.md 待机帧 A：输出 2 W / 供电 65 W），
 于是待机时进度条稳定停在 1~3% 一动不动；而且它只在收到状态帧时更新，断开后还留着上一帧。
 """
+import os
+os.environ.setdefault("HP20_LANG", "zh_CN")  # 测试断言中文文案；固定语言，避免随主机语言漂移
 import unittest
 
 import hp20_commands as hc

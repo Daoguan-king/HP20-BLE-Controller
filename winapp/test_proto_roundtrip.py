@@ -5,6 +5,8 @@ hp20_device 手拼、sim_device 手解 struct），改一处不改另一处就�
 而且模拟器照旧骗过测试。现在编码只走 hc.frame_*、解码只走 hc.parse_set_thermostat /
 hc.unpack_* / hc.parse_realtime，下面用往返测试把它们钉在一起。
 """
+import os
+os.environ.setdefault("HP20_LANG", "zh_CN")  # 测试断言中文文案；固定语言，避免随主机语言漂移
 import unittest
 
 import framing

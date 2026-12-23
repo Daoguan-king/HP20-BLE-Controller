@@ -1,4 +1,6 @@
 """T 阶段：从「原始帧控制台」挑一条历史帧 → 钉进诊断面板第三段（不被轮询刷新覆盖）。"""
+import os
+os.environ.setdefault("HP20_LANG", "zh_CN")  # 测试断言中文文案；固定语言，避免随主机语言漂移
 import time
 import unittest
 

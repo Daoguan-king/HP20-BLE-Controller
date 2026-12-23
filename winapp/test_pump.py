@@ -4,6 +4,8 @@
 抛异常（future 已取消、控件已销毁、logger 写盘失败…）就会让 `_pump_job` 永远为 None，
 Tk 又不报错，于是界面还在、按钮还亮、数据再也不动。
 """
+import os
+os.environ.setdefault("HP20_LANG", "zh_CN")  # 测试断言中文文案；固定语言，避免随主机语言漂移
 import contextlib
 import io
 import unittest

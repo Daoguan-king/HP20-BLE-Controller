@@ -19,7 +19,7 @@ DIST = ROOT / 'dist'
 GUI_EXE = DIST / 'HP20上位机.exe'
 CLI_EXE = DIST / 'hp20-cli.exe'
 APP_MODULES = {
-    'atk_hp20', 'chart', 'connection', 'framediag', 'framing', 'hp20_commands',
+    'atk_hp20', 'chart', 'connection', 'framediag', 'framing', 'hp20_commands', 'i18n',
     'hp20_device', 'logs', 'proto_const', 'selftest', 'sim_device', 'transport',
 }
 fails: list[str] = []

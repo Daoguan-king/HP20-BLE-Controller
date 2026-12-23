@@ -4,6 +4,8 @@
 """
 from __future__ import annotations
 
+import i18n
+
 import time
 from dataclasses import dataclass, field
 from typing import Sequence
@@ -270,12 +272,12 @@ def power_bar(percent: float) -> tuple[float, str]:
 def readout_rows(sample: Sample, unit: str = "℃") -> list[tuple[str, str]]:
     """悬浮框内容（键, 值）—— 界面只负责排版。温度与功率一起给。"""
     return [
-        ("时间", _clock(sample.ts)),
-        ("当前温度", f"{sample.temp} {unit}"),
-        ("目标温度", f"{sample.target} {unit}"),
-        ("当前功率", f"{sample.power} W"),
-        (sample.timer_label or "计时", sample.timer or "--"),
-        ("模式", sample.mode_text or f"{sample.mode}"),
+        (i18n.t("chart.row.time"), _clock(sample.ts)),
+        (i18n.t("chart.row.current"), f"{sample.temp} {unit}"),
+        (i18n.t("chart.row.target"), f"{sample.target} {unit}"),
+        (i18n.t("chart.row.power"), f"{sample.power} W"),
+        (sample.timer_label or i18n.t("chart.row.timer"), sample.timer or "--"),
+        (i18n.t("chart.row.mode"), sample.mode_text or f"{sample.mode}"),
     ]
 
 

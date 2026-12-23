@@ -1,4 +1,6 @@
 """--probe：无 GUI 真机只读自检 —— 断言只读性质与输出。"""
+import os
+os.environ.setdefault("HP20_LANG", "zh_CN")  # 测试断言中文文案；固定语言，避免随主机语言漂移
 import asyncio
 import unittest
 

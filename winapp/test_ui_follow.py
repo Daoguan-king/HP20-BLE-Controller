@@ -1,4 +1,6 @@
 """P 阶段：原始帧控制台「暂停/恢复自动滚动」的纯状态函数。"""
+import os
+os.environ.setdefault("HP20_LANG", "zh_CN")  # 测试断言中文文案；固定语言，避免随主机语言漂移
 import unittest
 
 import atk_hp20 as app_mod

@@ -4,6 +4,8 @@
 遮蔽了 `logs.py` 的版本（= 程序目录的上级/logs）——改名启动方式就换一个日志目录。
 """
 import os
+os.environ.setdefault("HP20_LANG", "zh_CN")  # 测试断言中文文案；固定语言，避免随主机语言漂移
+import os
 import tempfile
 import unittest
 

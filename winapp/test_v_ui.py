@@ -1,5 +1,7 @@
 """V 阶段：用户 8 条 UI 问题/改进（不加热归一化、目标曲线、时间轴、重置默认值、导出图表）。"""
 import os
+os.environ.setdefault("HP20_LANG", "zh_CN")  # 测试断言中文文案；固定语言，避免随主机语言漂移
+import os
 import tempfile
 import time
 import unittest

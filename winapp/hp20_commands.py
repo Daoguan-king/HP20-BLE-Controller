@@ -21,6 +21,7 @@ from typing import Iterable, Sequence
 
 from framing import RESP_HEADER, build_frame
 from proto_const import Proto
+import i18n
 
 # ------------------------------------------------------------------ 设备头
 # 全部派生自 proto_const.Proto：这里不再写任何字面量（改一处即全局生效）
@@ -50,17 +51,17 @@ CMD_SET_REPAIR = 0x0B      # 8 x u16le
 CMD_GET_REPAIR = 0x0C      # -> 8 x u16le
 
 COMMAND_NAMES: dict[int, str] = {
-    CMD_IDENTIFY: "识别/读型号",
-    CMD_SET_THERMOSTAT: "设置预设温度",
-    CMD_GET_THERMOSTAT: "读取预设温度",
-    CMD_SET_PREHEAT: "启动预热通道",
-    CMD_SET_REFLOW: "写回流曲线",
-    CMD_GET_REFLOW: "读回流曲线",
-    CMD_SET_NAME: "写蓝牙名",
-    CMD_GET_NAME: "读蓝牙名",
-    CMD_REALTIME: "读实时状态",
-    CMD_SET_REPAIR: "写维修参数",
-    CMD_GET_REPAIR: "读维修参数",
+    CMD_IDENTIFY: i18n.t("cmd.name.identify"),
+    CMD_SET_THERMOSTAT: i18n.t("cmd.name.set_thermostat"),
+    CMD_GET_THERMOSTAT: i18n.t("cmd.name.get_thermostat"),
+    CMD_SET_PREHEAT: i18n.t("cmd.name.set_preheat"),
+    CMD_SET_REFLOW: i18n.t("cmd.name.set_reflow"),
+    CMD_GET_REFLOW: i18n.t("cmd.name.get_reflow"),
+    CMD_SET_NAME: i18n.t("cmd.name.set_name"),
+    CMD_GET_NAME: i18n.t("cmd.name.get_name"),
+    CMD_REALTIME: i18n.t("cmd.name.realtime"),
+    CMD_SET_REPAIR: i18n.t("cmd.name.set_repair"),
+    CMD_GET_REPAIR: i18n.t("cmd.name.get_repair"),
 }
 
 # ---------------------------------------------------------------- 加热计时（W2）
@@ -72,8 +73,8 @@ COMMAND_NAMES: dict[int, str] = {
 # 同一个 W2 字段，标签随模式变化（用户对照官方 APP 观察到）：
 #   1 回流焊 / 2 加热 / 4 维修 -> 「加热时间」
 #   0 待机 / 3 设置 / 8 主页   -> 「休眠倒计时」
-TIMER_LABEL_HEAT = "加热时间"
-TIMER_LABEL_SLEEP = "休眠倒计时"
+TIMER_LABEL_HEAT = i18n.t("timer.heating")
+TIMER_LABEL_SLEEP = i18n.t("timer.sleep")
 
 # W2 是 **64 进制打包的 MM:SS**（每分钟 64 个单位，每真实秒 -1），
 # 不是 60 进制、也不是总秒数 —— 这是官方 APP heartTimeStr 的做法，也是实测结论。
@@ -116,20 +117,34 @@ NAME_LEN = Proto.NAME_LEN
 NAME_STAGE_DELAY_S = Proto.NAME_STAGE_DELAY_S
 
 # ------------------------------------------------------------------ 字段标签（UI）
-REFLOW_LABELS: tuple[tuple[str, str], ...] = (
-    ("预热温度", "℃"), ("预热时间", "s"),
-    ("恒温温度", "℃"), ("恒温时间", "s"),
-    ("回流温度", "℃"), ("回流时间", "s"),
-    ("冷却温度", "℃"), ("冷却时间", "s"),
-)
 # U4 已结案：用户在设备面板翻到 4 组名称 —— 除胶 / 分层 / 贴合 / 植球
-REPAIR_GROUPS = ("除胶(Debond)", "分层(Delam)", "贴合(LAM)", "植球(Reballing)")
-REPAIR_LABELS: tuple[tuple[str, str], ...] = (
-    (f"{REPAIR_GROUPS[0]}温度", "℃"), (f"{REPAIR_GROUPS[0]}时间", "s"),
-    (f"{REPAIR_GROUPS[1]}温度", "℃"), (f"{REPAIR_GROUPS[1]}时间", "s"),
-    (f"{REPAIR_GROUPS[2]}温度", "℃"), (f"{REPAIR_GROUPS[2]}时间", "s"),
-    (f"{REPAIR_GROUPS[3]}温度", "℃"), (f"{REPAIR_GROUPS[3]}时间", "s"),
-)
+REPAIR_GROUPS = tuple(i18n.t(k) for k in ("group.repair.debond", "group.repair.delam",
+                                          "group.repair.lam", "group.repair.reball"))
+# 字段的内部标识是历史遗留的中文名（字典键，不显示）；显示文字一律走 lang 表
+FIELD_KEYS: dict[str, str] = {
+    "预热温度": "field.reflow.preheat.temp", "预热时间": "field.reflow.preheat.time",
+    "恒温温度": "field.reflow.soak.temp", "恒温时间": "field.reflow.soak.time",
+    "回流温度": "field.reflow.reflow.temp", "回流时间": "field.reflow.reflow.time",
+    "冷却温度": "field.reflow.cool.temp", "冷却时间": "field.reflow.cool.time",
+    "除胶温度": "field.repair.debond.temp", "除胶时间": "field.repair.debond.time",
+    "分层温度": "field.repair.delam.temp", "分层时间": "field.repair.delam.time",
+    "贴合温度": "field.repair.lam.temp", "贴合时间": "field.repair.lam.time",
+    "植球温度": "field.repair.reball.temp", "植球时间": "field.repair.reball.time",
+}
+REFLOW_LABELS: tuple[tuple[str, str], ...] = tuple(
+    (i18n.t(FIELD_KEYS[name]), unit) for name, unit in [
+        ("预热温度", "℃"), ("预热时间", "s"),
+        ("恒温温度", "℃"), ("恒温时间", "s"),
+        ("回流温度", "℃"), ("回流时间", "s"),
+        ("冷却温度", "℃"), ("冷却时间", "s"),
+    ])
+REPAIR_LABELS: tuple[tuple[str, str], ...] = tuple(
+    (i18n.t(f"repair.label.{slug}.{kind}"), unit) for slug, kind, unit in [
+        ("debond", "temp", "℃"), ("debond", "time", "s"),
+        ("delam", "temp", "℃"), ("delam", "time", "s"),
+        ("lam", "temp", "℃"), ("lam", "time", "s"),
+        ("reball", "temp", "℃"), ("reball", "time", "s"),
+    ])
 PRESET_NAMES = ("T1", "T2", "T3", "T4")
 TARGET_INDEX = 4           # T5 = 主界面"目标温度"
 
@@ -172,10 +187,16 @@ REFLOW_DEFAULTS = (150, 120, 180, 90, 260, 60, 80, 300)
 REPAIR_DEFAULTS = (100, 120, 80, 120, 80, 120, 260, 120)
 
 
+def field_label(name: str) -> str:
+    """字段名（历史中文键）→ 当前语言的可显示文字。"""
+    return i18n.t(FIELD_KEYS.get(name, name))
+
+
 def field_range_text(name: str) -> str:
     """界面标签用：'预热温度 120–180℃'。"""
     lo, hi, unit = FIELD_LIMITS[name]
-    return f"{name} {lo:g}–{hi:g}{unit}"
+    return i18n.t("field.range_text", name=field_label(name),
+                  lo=f"{lo:g}", hi=f"{hi:g}", unit=unit)
 
 
 def validate_fields(values: Sequence[int], fields: Sequence[str]) -> tuple[bool, str]:
@@ -184,11 +205,12 @@ def validate_fields(values: Sequence[int], fields: Sequence[str]) -> tuple[bool,
     整条命令的字段必须**全部**合法才允许下发（回流/维修各 8 个值）。
     """
     if len(values) != len(fields):
-        return False, f"字段数量不对：需要 {len(fields)} 个，收到 {len(values)}"
+        return False, i18n.t("err.field_count", need=len(fields), got=len(values))
     for value, name in zip(values, fields):
         lo, hi, unit = FIELD_LIMITS[name]
         if not (lo <= value <= hi):
-            return False, f"{name}需在 {lo:g}~{hi:g}{unit} 之间（当前 {value}）"
+            return False, i18n.t("err.field_range", name=field_label(name),
+                                 lo=f"{lo:g}", hi=f"{hi:g}", unit=unit, value=value)
     return True, ""
 
 # ------------------------------------------------------------------ 编码 helper
@@ -235,8 +257,7 @@ def frame_set_thermostat(index: int, temp_c: int,
     if int(index) == STOP_CHANNEL:
         # 固件事实（0x258F8-0x258FE）：0x03 的 index==3 直接跳到成功出口，是**空操作**。
         # 真机实测也印证：没有 T4 预设存储（0x04 的第 4 个元素非维修模式恒 0）。
-        raise ValueError(
-            "固件对 index=3 是空操作（0x258FC）；停热请用 0x05[3]，改目标请用 index=4")
+        raise ValueError(i18n.t("err.thermostat_index3"))
     return build_frame(CMD_SET_THERMOSTAT, bytes((int(index),)) + pack_i16(temp_c),
                        dev_id=dev_id, family=family)
 
@@ -268,7 +289,7 @@ def frame_set_preheat(channel: int, dev_id: int = DEV_ID, family: int = FAMILY) 
 
 def frame_set_reflow(values: Sequence[int],
                      dev_id: int = DEV_ID, family: int = FAMILY) -> bytes:
-    return build_frame(CMD_SET_REFLOW, _check8(values, "回流曲线"),
+    return build_frame(CMD_SET_REFLOW, _check8(values, i18n.t("what.reflow")),
                        dev_id=dev_id, family=family)
 
 
@@ -293,11 +314,9 @@ def reflow_power_gate(power_setting_w: int | None) -> tuple[bool, str]:
         return True, ""
     watts = int(power_setting_w)
     if watts < REFLOW_POWER_MIN_W:
-        return False, (f"功率设置为 {watts}W，低于 {REFLOW_POWER_MIN_W}W："
-                       f"设备会直接触发「电源功率过低」并拒绝回流焊")
+        return False, i18n.t("power.gate_low", watts=watts, min=REFLOW_POWER_MIN_W)
     if watts < REFLOW_POWER_WARN_W:
-        return True, (f"功率设置为 {watts}W（<{REFLOW_POWER_WARN_W}W）：官方建议 140W 及以上；"
-                      f"功率不足会影响焊接效果，且 10 分钟达不到目标温度会触发加热超时保护")
+        return True, i18n.t("power.gate_warn", watts=watts, warn=REFLOW_POWER_WARN_W)
     return True, ""
 
 
@@ -340,7 +359,7 @@ def frame_realtime(dev_id: int = DEV_ID, family: int = FAMILY) -> bytes:
 
 def frame_set_repair(values: Sequence[int],
                      dev_id: int = DEV_ID, family: int = FAMILY) -> bytes:
-    return build_frame(CMD_SET_REPAIR, _check8(values, "维修参数"),
+    return build_frame(CMD_SET_REPAIR, _check8(values, i18n.t("what.repair")),
                        dev_id=dev_id, family=family)
 
 
@@ -350,7 +369,7 @@ def frame_get_repair(dev_id: int = DEV_ID, family: int = FAMILY) -> bytes:
 
 def _check8(values: Sequence[int], what: str) -> bytes:
     if len(values) != 8:
-        raise ValueError(f"{what}必须是 8 个 u16，收到 {len(values)}")
+        raise ValueError(i18n.t("err.check8", what=what, n=len(values)))
     return pack_u16(values)
 
 
@@ -374,17 +393,17 @@ MODE_MAIN = 8
 # ⚠ 官方 APP 的 stateStr 把 1/2 的字符串表写反了（cf==1 返回 T1..T4、cf==2 返回 PH/SK/RF/CL），
 #   这里按手册来，不要照抄 APP。
 MODE_NAMES = {
-    MODE_IDLE: "待机",
-    MODE_REFLOW: "回流焊",
-    MODE_HEATING: "加热",
-    MODE_SETTING: "设置",
-    MODE_REPAIR: "维修",
-    MODE_MAIN: "主页",
+    MODE_IDLE: i18n.t("mode.idle"),
+    MODE_REFLOW: i18n.t("mode.reflow"),
+    MODE_HEATING: i18n.t("mode.heating"),
+    MODE_SETTING: i18n.t("mode.setting"),
+    MODE_REPAIR: i18n.t("mode.repair"),
+    MODE_MAIN: i18n.t("mode.main"),
 }
 
 # 挡位/阶段字段 (W1>>10)&3 的解释随模式变化
 MODE_SLOT_NAMES = {
-    MODE_REFLOW: ("PH 预热", "SK 恒温", "RF 回流", "CL 冷却"),
+    MODE_REFLOW: (i18n.t("slot.ph"), i18n.t("slot.sk"), i18n.t("slot.rf"), i18n.t("slot.cl")),
     MODE_HEATING: ("T1", "T2", "T3", "T4"),
     MODE_REPAIR: REPAIR_GROUPS,
 }
@@ -440,7 +459,8 @@ class RealtimeStatus:
 
     @property
     def mode_name(self) -> str:
-        return MODE_NAMES.get(self.effective_mode, f"未知({self.effective_mode})")
+        return MODE_NAMES.get(self.effective_mode,
+                              i18n.t("mode.unknown", n=self.effective_mode))
 
     @property
     def slot_name(self) -> str:
@@ -457,11 +477,11 @@ class RealtimeStatus:
         mode = self.effective_mode
         names = MODE_SLOT_NAMES.get(mode)
         if not names:
-            return f"字段值 {self.channel_or_stage}"
+            return i18n.t("slot.field_value", n=self.channel_or_stage)
         if mode == MODE_HEATING and self.channel_or_stage == STOP_CHANNEL:
-            return "T4（停止通道）"
+            return i18n.t("slot.t4_stop")
         if self.channel_or_stage >= len(names):
-            return f"字段值 {self.channel_or_stage}"
+            return i18n.t("slot.field_value", n=self.channel_or_stage)
         return names[self.channel_or_stage]
 
     @property
@@ -487,7 +507,7 @@ class RealtimeStatus:
             return TIMER_LABEL_HEAT
         if mode in (MODE_IDLE, MODE_SETTING, MODE_MAIN):
             return TIMER_LABEL_SLEEP
-        return "计时"
+        return i18n.t("timer.generic")
 
     @property
     def timer_text(self) -> str:
@@ -517,16 +537,16 @@ class RealtimeStatus:
         一律显示「待机」，避免用户看到「加热模式运行中」却根本没在加热。
         """
         if not self.is_heating:
-            return "待机"
+            return i18n.t("state.idle")
         mode = self.effective_mode
         if mode == MODE_REFLOW:
-            return "回流焊运行中"
+            return i18n.t("state.reflow")
         if mode == MODE_REPAIR:
-            return "维修模式运行中"
+            return i18n.t("state.repair")
         if int(self.output_power_w) == 0:
             # 固件 mode=2 只表示「所选工作模式」，功率才是"是否真在出力"（0x1FFF8728+0x1c）
-            return "加热模式（当前 0W）"
-        return "加热模式运行中"
+            return i18n.t("state.heating_zero")
+        return i18n.t("state.heating")
 
     @property
     def input_voltage_v(self) -> float:
@@ -556,10 +576,11 @@ class RealtimeStatus:
         return f"{self.effective_power_w}W（{self.power_percent_text}）"
 
     def summary(self) -> str:
-        return (f"{self.current_temp}{self.unit} / 目标 {self.target_temp}{self.unit} | "
-                f"{self.mode_name}·{self.slot_text} | 功率 {self.power_text} | "
-                f"供电 {self.supply_text} | 输入 {self.voltage_text} | "
-                f"{self.timer_label} {self.timer_text} | {self.w2_text}")
+        return i18n.t("summary.line", cur=self.current_temp, unit=self.unit,
+                      tgt=self.target_temp, mode=self.mode_name, slot=self.slot_text,
+                      power=self.power_text, supply=self.supply_text,
+                      voltage=self.voltage_text, timer_label=self.timer_label,
+                      timer_text=self.timer_text, w2=self.w2_text)
 
 
 def parse_realtime(payload: bytes) -> RealtimeStatus | None:

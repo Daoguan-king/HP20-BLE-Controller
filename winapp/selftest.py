@@ -13,6 +13,7 @@ import time
 
 import framing
 import hp20_commands as hc
+import i18n
 from connection import STATE_CONNECTED, ConnectionManager
 from hp20_device import Hp20Device
 from logs import make_recorder
@@ -112,13 +113,15 @@ async def run_selftest(opts, link_button_states) -> int:
         ok_all &= check("模式按实测映射", bool(st and st.mode in (0, 1, 2, 3, 4, 8)),
                         f"mode={st.mode} {st.mode_name}·{st.slot_text}" if st else "无")
         ok_all &= check("输出状态字节 [5]",
-                        bool(st and st.output_state_text in ("待机", "加热模式运行中")),
+                        bool(st and st.output_state_text in (
+                            i18n.t("state.idle"), i18n.t("state.heating"))),
                         st.output_state_text if st else "无")
         ok_all &= check("加热计时（64 进制打包）",
                         bool(st and (st.timer_text == "OFF" or ":" in st.timer_text)),
                         f"{st.timer_text}  W2=0x{st.w2:04X}={st.w2}s" if st else "无")
         ok_all &= check("计时标签随模式",
-                        bool(st and st.timer_label in ("加热时间", "休眠倒计时")),
+                        bool(st and st.timer_label in (
+                            i18n.t("timer.heating"), i18n.t("timer.sleep"))),
                         f"{st.timer_label} {st.timer_text}" if st else "无")
         ok_all &= check("功率占比 0~100",
                         bool(st and 0 <= st.power_percent <= 100),
@@ -195,15 +198,17 @@ async def run_selftest(opts, link_button_states) -> int:
 
     ok_all &= check("断开连接", not transport.is_connected)
     compact_rows = compact.close()
-    ok_all &= check("CSV 含功率列", "功率占比(%)" in recorder.header and rows > 0,
-                    f"表头含 功率占比(%)，{rows} 行")
+    pct_col = i18n.t("csv.col.pct")
+    ok_all &= check("CSV 含功率列", pct_col in recorder.header and rows > 0,
+                    f"表头含 {pct_col}，{rows} 行")
     if rows > 0:
         with open(csv_path, encoding="utf-8-sig") as fh:
             head = fh.readline().strip()
             body = fh.readline().strip()
         ok_all &= check("CSV 数据行可解析", "," in body and body.split(",")[2] != "",
                         body[:60] + "…")
-        ok_all &= check("CSV 表头字段", "功率占比(%)" in head and "当前温度(℃)" in head,
+        ok_all &= check("CSV 表头字段",
+                        pct_col in head and i18n.t("csv.col.cur_temp") in head,
                         head[:60] + "…")
         with open(csv_path, "rb") as fh:
             bom = fh.read(3)
@@ -212,7 +217,9 @@ async def run_selftest(opts, link_button_states) -> int:
         with open(compact_path, encoding="utf-8-sig") as fh:
             chead = fh.readline().strip()
             cbody = fh.readline().strip()
-        ok_all &= check("简洁 CSV 列头对齐手机 APP", chead == "时间,V(℃),A(W)",
+        expect_chead = ",".join(i18n.t(k) for k in (
+            "csv.col.compact_time", "csv.col.compact_v", "csv.col.compact_a"))
+        ok_all &= check("简洁 CSV 列头对齐手机 APP", chead == expect_chead,
                         f"{chead}，{compact_rows} 行")
         ok_all &= check("简洁 CSV 行格式", cbody.count(",") == 2 and ":" in cbody,
                         cbody or "无")
@@ -261,7 +268,8 @@ async def run_selftest(opts, link_button_states) -> int:
     b_start = time.monotonic()
     budget_ok = await budget_mgr.connect()
     b_spent = time.monotonic() - b_start
-    hint_ok = any(e.kind == "give_up" and "设备未响应" in e.detail for e in budget_events)
+    hint_ok = (any(e.kind == "give_up" and bool(e.detail) for e in budget_events)
+               and getattr(budget_mgr, "budget_exhausted", False))
     ok_all &= check("连接总预算生效",
                     (not budget_ok) and b_spent <= 1.3 and hint_ok,
                     f"预算 0.9s，实际 {b_spent:.2f}s，give_up 文案{'有' if hint_ok else '缺'}")

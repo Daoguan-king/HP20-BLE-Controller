@@ -1,4 +1,6 @@
 """GUI 启动排程决策（BUG：只给了 --address 却不自动连接）。"""
+import os
+os.environ.setdefault("HP20_LANG", "zh_CN")  # 测试断言中文文案；固定语言，避免随主机语言漂移
 import unittest
 
 import atk_hp20 as app_mod

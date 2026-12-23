@@ -4,6 +4,8 @@
 整帧三条是实测原样；预设/回流/维修只有 payload 字节，帧由本实现编码器补 LRC 生成，
 因此这里断言的是「payload 解码结果」，LRC 正确性由另外三条实测整帧覆盖。
 """
+import os
+os.environ.setdefault("HP20_LANG", "zh_CN")  # 测试断言中文文案；固定语言，避免随主机语言漂移
 import asyncio
 import re
 import unittest

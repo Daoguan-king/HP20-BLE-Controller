@@ -9,6 +9,8 @@
   #10 `notebook.select(6)` -> 具名常量 TAB_DIAG
   S3  `FrameLogger.log` 写盘失败不传染事件泵
 """
+import os
+os.environ.setdefault("HP20_LANG", "zh_CN")  # 测试断言中文文案；固定语言，避免随主机语言漂移
 import asyncio
 import os
 import tempfile

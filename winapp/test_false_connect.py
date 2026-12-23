@@ -4,6 +4,8 @@
 open()/close() 都不复位（先连错一次，换回真机也「显示识别成功、命令全被静默丢弃」）；
 无地址无名字时直接 connect(`found[0]`)，即 RSSI 最强的任意 BLE 设备。
 """
+import os
+os.environ.setdefault("HP20_LANG", "zh_CN")  # 测试断言中文文案；固定语言，避免随主机语言漂移
 import unittest
 
 import hp20_commands as hc

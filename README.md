@@ -19,6 +19,7 @@ An **unofficial** Windows desktop controller for the ALIENTEK / 正点原子 **H
 - Raw frame console with pause/resume auto-scroll, and a **diagnostic panel** that decodes any frame byte-by-byte (also lets you pin any frame from the console)
 - CSV logging (full 14-column / compact 3-column) and **lossless PNG/SVG chart export**
 - Input validation everywhere (temperatures 40–350 ℃; per-field limits for reflow/repair taken from the device manual)
+- **Multilingual UI**: follows the Windows preferred language automatically on first launch (Chinese → zh_CN, otherwise English); all text lives in `winapp/lang/zh_CN.json` / `en.json` (Minecraft-mod style key tables)
 
 ## Requirements
 
@@ -36,6 +37,16 @@ python winapp\atk_hp20.py --sim                          # built-in simulated de
 python winapp\atk_hp20.py --selftest                     # 44-step end-to-end self test
 python -m unittest discover -s winapp -p "test_*.py"     # unit tests
 ```
+
+## Languages (i18n)
+
+All interface text comes from `winapp/lang/*.json` — dotted keys mapped to text (e.g. `"tab.monitor": " Monitor "`),
+with `{name}` placeholders. Same idea as Minecraft mod lang files.
+
+- **Default language**: on start-up the Windows preferred-language list (`GetUserPreferredUILanguages`) is read; `zh*` → `zh_CN`, anything else → `en`;
+- **Force a language**: `--lang en` / `--lang zh_CN`, or the environment variable `HP20_LANG=en`;
+- **Override text**: put a `lang/en.json` next to the exe containing only the keys you want to change (key-wise overlay); `HP20_LANG_DIR` points at an extra directory;
+- **Add a language**: copy `en.json`, translate it, save as `lang/<code>.json` and register the code in `SUPPORTED` / `normalize_lang` in `winapp/i18n.py`.
 
 ## Build a standalone exe
 
@@ -76,6 +87,7 @@ After obtaining the official V1.8 firmware we analysed it (see `docs/fw-protocol
 - Reflow writes check the power precondition (<100 W refused, <140 W warned);
 - Readouts are cleared on disconnect; only one connect flow can run at a time (ConnectionManager is the single source of truth);
 - Status fields corrected per firmware: `[2]` is a power setpoint, `[5]` is a protocol constant, mode 8 does not exist, `0x29BF` is a timer overflow.
+- **Multilingual UI (i18n)**: all interface text now lives in `winapp/lang/zh_CN.json` and `en.json`; the default language follows the Windows preferred-language list, so the first launch is already in your language (`--lang` / `HP20_LANG` override, `lang/*.json` next to the exe overlays individual keys).
 
 ## License
 

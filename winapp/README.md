@@ -22,6 +22,8 @@
 | `logs.py` | 收发日志（环形+落盘）与温度/功率 CSV |
 | `test_framing` `test_commands` `test_device` `test_sim` `test_real_frames` `test_transport` `test_chart` `test_connection` `test_gui_startup` `test_probe` `test_ui_style` `test_ui_interval` `test_logs` | 标准库 `unittest`，共 256 项 |
 | `run_sim.bat` / `run_real.bat` | 双击启动（优先用捆绑 Python） |
+| `lang/zh_CN.json` / `lang/en.json` | 界面文案表（Minecraft 模组式键值对）；exe 同目录的 `lang/*.json` 可按键覆盖 |
+| `i18n.py` | 多语言：读取 `lang/<语言码>.json`（键 → 文案，`{name}` 占位符），默认语言跟随系统首选语言 |
 
 ## 安装与运行
 

@@ -27,6 +27,23 @@ import sys
 import time
 import traceback
 
+import i18n
+
+
+def _early_language() -> None:
+    """--lang 必须在 import hp20_commands 等之前生效（它们有 import 时计算的文案常量）。"""
+    args = sys.argv[1:]
+    for i, a in enumerate(args):
+        if a == "--lang" and i + 1 < len(args):
+            i18n.init(args[i + 1])
+            return
+        if a.startswith("--lang="):
+            i18n.init(a.split("=", 1)[1])
+            return
+
+
+_early_language()
+
 import chart
 import chart_export
 import framediag
@@ -51,7 +68,7 @@ except Exception as _exc:  # noqa: BLE001
     filedialog = messagebox = ttk = None  # type: ignore[assignment]
     _TK_ERR = str(_exc)
 
-APP_TITLE = "正点原子 HP20 加热台上位机"
+APP_TITLE = i18n.t("app.title")
 MONO = ("Consolas", 10)
 CHART_WINDOW = 400
 # U1 已由真机实测解决：没有独立 stop 命令，等价做法是把 T5 目标温度设到低于当前温度。
@@ -59,7 +76,7 @@ FOLLOW_THRESHOLD = 0.999      # yview()[1] 到这个值就算"在底部"
 TAB_DIAG = 6                  # 连接诊断页在 notebook 里的下标（不要裸写 6）
 TAB_DEVICE = 4                # 设备页（诊断快照所在页）
 # CSV 下拉项：文案可改，逻辑只认**下标 key**
-CSV_KIND_LABELS = ("完整", "简洁")
+CSV_KIND_LABELS = (i18n.t("monitor.csv_full"), i18n.t("monitor.csv_compact"))
 CSV_KIND_KEYS = ("full", "compact")
 TEXT_MAX_LINES = 2000         # 原始帧 / 诊断两个文本框的行数上限（长跑不越长越卡）
 DEBUG_MIN_INTERVAL = 0.5      # 诊断面板最多 2 次/秒重写（否则每帧重写会跳滚动位置）
@@ -105,11 +122,12 @@ def clamp_or_reject_temp(text) -> tuple[bool, int | None, str]:
     try:
         value = float(str(text).strip())
     except (TypeError, ValueError):
-        return False, None, f"温度需在 {lo:g}~{hi:g}℃ 之间（请输入数字）"
+        return False, None, i18n.t("msg.temp_range_num", lo=lo, hi=hi)
     if value != value or value in (float("inf"), float("-inf")):
-        return False, None, f"温度需在 {lo:g}~{hi:g}℃ 之间（请输入数字）"
+        return False, None, i18n.t("msg.temp_range_num", lo=lo, hi=hi)
     if not (lo <= value <= hi):
-        return False, None, f"温度需在 {lo:g}~{hi:g}℃ 之间（当前 {str(text).strip() or '空'}）"
+        return False, None, i18n.t("msg.temp_range_val", lo=lo, hi=hi,
+                                   cur=str(text).strip() or i18n.t("msg.empty"))
     return True, int(round(value)), ""
 
 
@@ -129,7 +147,8 @@ def link_button_states(connected: bool, connecting: bool = False) -> tuple[str, 
 
 def connect_button_text(connecting: bool, connected: bool = False) -> str:
     """连接按钮的文案：进行中显示「取消连接」。"""
-    return "取消连接" if (connecting and not connected) else "连接"
+    return (i18n.t("top.cancel_connect") if (connecting and not connected)
+            else i18n.t("top.connect"))
 
 
 COLOR_TEMP = "#c0392b"
@@ -337,10 +356,10 @@ class Hp20App:
         self._build_ui()
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
         self._pump_job = self.root.after(80, self._pump)
-        self._log_sys(f"模式: {self.transport.describe()}；目标设备头 0x"
-                      f"{opts.dev_id | (opts.family << 8):04X}")
+        self._log_sys(i18n.t("log.mode", mode=self.transport.describe(),
+                             header=opts.dev_id | (opts.family << 8)))
         logs_dir = default_logs_dir()
-        self._log_sys(f"日志目录: {logs_dir}")
+        self._log_sys(i18n.t("log.dir", dir=logs_dir))
         legacy = legacy_logs_hint(logs_dir)
         if legacy:
             self._log_sys(legacy)
@@ -368,22 +387,24 @@ class Hp20App:
 
         top = ttk.Frame(self.root, padding=(8, 6))
         top.pack(fill="x")
-        ttk.Label(top, text="设备:").pack(side="left")
+        ttk.Label(top, text=i18n.t("top.device")).pack(side="left")
         self.device_var = tk.StringVar()
         self.device_box = ttk.Combobox(top, textvariable=self.device_var, width=44,
                                        state="readonly")
         self.device_box.pack(side="left", padx=(4, 6))
-        self.scan_btn = ttk.Button(top, text="扫描", width=7, command=self._on_scan)
+        self.scan_btn = ttk.Button(top, text=i18n.t("top.scan"), width=8,
+                                   command=self._on_scan)
         self.scan_btn.pack(side="left")
-        self.connect_btn = ttk.Button(top, text="连接", width=7, command=self._on_connect)
+        self.connect_btn = ttk.Button(top, text=i18n.t("top.connect"), width=12,
+                                      command=self._on_connect)
         self.connect_btn.pack(side="left", padx=4)
-        self.disconnect_btn = ttk.Button(top, text="断开", width=7, state="disabled",
-                                        command=self._on_disconnect)
+        self.disconnect_btn = ttk.Button(top, text=i18n.t("top.disconnect"), width=11,
+                                         state="disabled", command=self._on_disconnect)
         self.disconnect_btn.pack(side="left")
-        self.reconnect_btn = ttk.Button(top, text="重新扫描并连接", width=16,
+        self.reconnect_btn = ttk.Button(top, text=i18n.t("top.rescan_connect"), width=19,
                                         command=self._on_rescan_connect)
         self.reconnect_btn.pack(side="left", padx=4)
-        self.link_var = tk.StringVar(value="未连接")
+        self.link_var = tk.StringVar(value=i18n.t("top.unconnected"))
         ttk.Label(top, textvariable=self.link_var).pack(side="left", padx=10)
 
         self.notebook = ttk.Notebook(self.root)
@@ -401,11 +422,12 @@ class Hp20App:
         bar.pack(fill="x")
         self.stats_var = tk.StringVar(value="TX 0 / RX 0")
         ttk.Label(bar, textvariable=self.stats_var).pack(side="left")
-        self.rate_var = tk.StringVar(value=f"轮询 {self.opts.poll:.3f}s · 写间隔 {self.opts.gap:.3f}s")
+        self.rate_var = tk.StringVar(value=i18n.t("bar.rate", poll=self.opts.poll,
+                                                  gap=self.opts.gap))
         ttk.Label(bar, textvariable=self.rate_var).pack(side="left", padx=12)
-        self.csv_var = tk.StringVar(value="CSV: 未记录")
+        self.csv_var = tk.StringVar(value=i18n.t("bar.csv_idle"))
         ttk.Label(bar, textvariable=self.csv_var).pack(side="left", padx=12)
-        self.tip_var = tk.StringVar(value="就绪")
+        self.tip_var = tk.StringVar(value=i18n.t("bar.ready"))
         self._warn_tip = ""
         self.tip_label = ttk.Label(bar, textvariable=self.tip_var, foreground="#555")
         self.tip_label.pack(side="right")
@@ -422,18 +444,18 @@ class Hp20App:
 
     def _build_monitor_tab(self) -> None:
         tab = ttk.Frame(self.notebook, padding=8)
-        self.notebook.add(tab, text=" 实时监控 ")
+        self.notebook.add(tab, text=i18n.t("tab.monitor"))
         self.monitor_tab = tab
 
         big = ttk.Frame(tab)
         big.pack(fill="x", pady=(0, 4))
         self.cur_var = tk.StringVar(value="--.-")
         self.tgt_var = tk.StringVar(value="--.-")
-        self.mode_var = tk.StringVar(value="未连接")
+        self.mode_var = tk.StringVar(value=i18n.t("monitor.mode_disconnected"))
         for col, (title, var, color) in enumerate((
-                ("当前温度", self.cur_var, COLOR_TEMP),
-                ("目标温度", self.tgt_var, "#2c3e50"),
-                ("模式", self.mode_var, "#1f6f3f"))):
+                (i18n.t("monitor.current_temp"), self.cur_var, COLOR_TEMP),
+                (i18n.t("monitor.target_temp"), self.tgt_var, "#2c3e50"),
+                (i18n.t("monitor.mode"), self.mode_var, "#1f6f3f"))):
             box = ttk.LabelFrame(big, text=title, padding=6)
             box.grid(row=0, column=col, sticky="nsew", padx=4)
             big.columnconfigure(col, weight=1)
@@ -443,7 +465,7 @@ class Hp20App:
         # 输出功率占比进度条（= 输出功率 / 供电功率，与 power_pct 同一算法）
         bar_row = ttk.Frame(tab)
         bar_row.pack(fill="x", pady=(2, 2))
-        self.power_pct_var = tk.StringVar(value="输出功率占比 --%")
+        self.power_pct_var = tk.StringVar(value=i18n.t("monitor.power_pct_initial"))
         ttk.Label(bar_row, textvariable=self.power_pct_var,
                   foreground="#333", width=22).pack(side="left")
         self.power_bar = tk.Canvas(bar_row, height=14, background="#eeeeee",
@@ -451,25 +473,25 @@ class Hp20App:
         self.power_bar.pack(side="left", fill="x", expand=True, padx=(2, 6))
         self.power_bar.bind("<Configure>", lambda _e: self._draw_power_bar())
 
-        self.diag_var = tk.StringVar(
-            value="供电 --W   输入 --.-V   当前功率 --W（--）   输出状态 --   加热时间 --")
+        self.diag_var = tk.StringVar(value=i18n.t("monitor.diag_placeholder"))
         ttk.Label(tab, textvariable=self.diag_var, foreground="#555").pack(anchor="w")
 
         info = ttk.Frame(tab)
         info.pack(fill="x", pady=(2, 0))
-        self.chart_info_var = tk.StringVar(value="曲线: 等待数据")
+        self.chart_info_var = tk.StringVar(value=i18n.t("monitor.chart_wait"))
         ttk.Label(info, textvariable=self.chart_info_var, foreground="#555").pack(side="left")
-        ttk.Button(info, text="清空曲线", command=self._clear_chart).pack(side="right")
-        ttk.Button(info, text="保存图表", width=10,
+        ttk.Button(info, text=i18n.t("monitor.chart_clear"),
+                   command=self._clear_chart).pack(side="right")
+        ttk.Button(info, text=i18n.t("monitor.chart_save"), width=12,
                    command=self._on_save_chart).pack(side="right", padx=6)
-        ttk.Label(info, text="->写间隔(s)").pack(side="right", padx=(10, 2))
+        ttk.Label(info, text=i18n.t("monitor.gap_label")).pack(side="right", padx=(10, 2))
         self.gap_var = tk.StringVar(value=f"{self.opts.gap:.3f}")
         gap = ttk.Spinbox(info, from_=GAP_MIN_S, to=GAP_MAX_S, increment=0.005, width=6,
                           textvariable=self.gap_var, command=self._apply_gap)
         gap.pack(side="right")
         gap.bind("<Return>", lambda _e: self._apply_gap())
         gap.bind("<FocusOut>", lambda _e: self._apply_gap())
-        ttk.Label(info, text="->轮询间隔(s)").pack(side="right", padx=(10, 2))
+        ttk.Label(info, text=i18n.t("monitor.poll_label")).pack(side="right", padx=(10, 2))
         self.poll_var = tk.StringVar(value=f"{self.opts.poll:.3f}")
         poll = ttk.Spinbox(info, from_=POLL_MIN_S, to=POLL_MAX_S, increment=0.025, width=6,
                            textvariable=self.poll_var, command=self._apply_poll)
@@ -482,16 +504,16 @@ class Hp20App:
         # CSV 记录控件（从原始帧页挪到监控页，靠近图表）
         csv_row = ttk.Frame(tab)
         csv_row.pack(fill="x", pady=(0, 2))
-        ttk.Label(csv_row, text="CSV:").pack(side="left")
+        ttk.Label(csv_row, text=i18n.t("monitor.csv_label")).pack(side="left")
         self.csv_kind_var = tk.StringVar(value=CSV_KIND_LABELS[0])
         self.csv_kind_box = ttk.Combobox(csv_row, textvariable=self.csv_kind_var, width=6,
                                          state="readonly", values=CSV_KIND_LABELS)
         self.csv_kind_box.current(0)
         self.csv_kind_box.pack(side="left", padx=(2, 6))
-        self.csv_btn = ttk.Button(csv_row, text="开始记录", width=10,
+        self.csv_btn = ttk.Button(csv_row, text=i18n.t("monitor.csv_start"), width=14,
                                   command=self._toggle_csv)
         self.csv_btn.pack(side="left")
-        ttk.Label(csv_row, text="（完整=全部字段；简洁=对齐手机 APP 的三列）",
+        ttk.Label(csv_row, text=i18n.t("monitor.csv_hint"),
                   foreground="#888").pack(side="left", padx=8)
 
         self.chart = tk.Canvas(tab, background="#fdfdfd", height=360,
@@ -504,24 +526,25 @@ class Hp20App:
 
     def _build_heat_tab(self) -> None:
         tab = ttk.Frame(self.notebook, padding=10)
-        self.notebook.add(tab, text=" 加热 ")
+        self.notebook.add(tab, text=i18n.t("tab.heat"))
 
-        t5 = ttk.LabelFrame(tab, text=f"临时温度 T5", padding=8)
+        t5 = ttk.LabelFrame(tab, text=i18n.t("heat.t5_frame"), padding=8)
         t5.pack(fill="x", pady=(0, 8))
         self.target_var = tk.StringVar(value="60")
         self._temp_last = {"target": "60"}       # 输入非法时回退到上一有效值
         ttk.Entry(t5, textvariable=self.target_var, width=8,
                   font=("Consolas", 16)).pack(side="left")
         ttk.Label(t5, text="℃", font=("Segoe UI", 12)).pack(side="left", padx=(2, 10))
-        self.t5_btn = ttk.Button(t5, text="设置目标温度", width=13,
+        self.t5_btn = ttk.Button(t5, text=i18n.t("heat.set_target"), width=17,
                                 command=self._on_set_target)
         self.t5_btn.pack(side="left")
 
-        pre = ttk.LabelFrame(tab, text="预设温度", padding=8)
+        pre = ttk.LabelFrame(tab, text=i18n.t("heat.presets_frame"), padding=8)
         pre.pack(fill="x", pady=(0, 8))
         for i, name in enumerate(hc.PRESET_NAMES):
             is_stop_channel = (i == hc.STOP_CHANNEL)
-            label = f"{name}（停止加热）:" if is_stop_channel else f"{name}:"
+            label = (i18n.t("heat.preset_stop_label", name=name) if is_stop_channel
+                     else i18n.t("heat.preset_label", name=name))
             ttk.Label(pre, text=label).grid(row=0, column=i * 3, sticky="e", padx=(8, 2))
             var = tk.StringVar(value="0" if is_stop_channel else "--")
             self.preset_vars[i] = var
@@ -529,49 +552,52 @@ class Hp20App:
             entry = ttk.Entry(pre, textvariable=var, width=7, font=("Consolas", 12))
             entry.grid(row=0, column=i * 3 + 1, padx=2)
             # T4 预设固定 0℃，不参与加热，也不允许改写
-            ttk.Button(pre, text="写入", width=6, state="disabled" if is_stop_channel
+            ttk.Button(pre, text=i18n.t("heat.write"), width=7,
+                       state="disabled" if is_stop_channel
                        else "normal",
                        command=lambda idx=i: self._on_write_preset(idx)).grid(
                 row=0, column=i * 3 + 2, padx=(2, 6))
-        ttk.Button(pre, text="读取全部预设", command=self._on_read_presets).grid(
+        ttk.Button(pre, text=i18n.t("heat.read_all"), command=self._on_read_presets).grid(
             row=1, column=0, columnspan=4, sticky="w", pady=(8, 0))
         ttk.Label(pre, foreground="#a05a00",
-                  text="T4（停止加热）：面板会显示 T3。"
+                  text=i18n.t("heat.t4_note")
                   ).grid(row=2, column=0, columnspan=13, sticky="w", pady=(4, 0))
 
-        run = ttk.LabelFrame(tab, text="加热挡位切换", padding=8)
+        run = ttk.LabelFrame(tab, text=i18n.t("heat.channel_frame"), padding=8)
         run.pack(fill="x", pady=(0, 8))
-        ttk.Label(run, text="挡位:").pack(side="left")
+        ttk.Label(run, text=i18n.t("heat.channel")).pack(side="left")
         self.channel_var = tk.IntVar(value=0)
         for ch in range(3):          # 官方 APP 只有 T1/T2/T3；T4 是停止通道
             ttk.Radiobutton(run, text=f"T{ch + 1}", value=ch,
                             variable=self.channel_var,
                             command=self._update_channel_hint).pack(side="left", padx=2)
         self.custom_target_var = tk.BooleanVar(value=False)
-        ttk.Checkbutton(run, text="自定义目标", variable=self.custom_target_var,
+        ttk.Checkbutton(run, text=i18n.t("heat.custom_target"), variable=self.custom_target_var,
                         command=self._update_channel_hint).pack(side="left", padx=(10, 2))
-        self.channel_hint_var = tk.StringVar(value="T1 预设 --℃")
+        self.channel_hint_var = tk.StringVar(value=i18n.t("heat.channel_hint_initial"))
         ttk.Label(run, textvariable=self.channel_hint_var,
                   foreground="#1f6f3f").pack(side="left", padx=(4, 10))
-        self.start_btn = ttk.Button(run, text="开始加热", width=12,
+        self.start_btn = ttk.Button(run, text=i18n.t("heat.start"), width=14,
                                     command=self._on_start_heating)
         self.start_btn.pack(side="left", padx=(14, 4))
-        self.stop_btn = ttk.Button(run, text="停止加热", width=20,
+        self.stop_btn = ttk.Button(run, text=i18n.t("heat.stop"), width=16,
                                    command=self._on_stop_heating)
         self.stop_btn.pack(side="left", padx=4)
 
-        self.heat_var = tk.StringVar(value="当前: 未连接")
+        self.heat_var = tk.StringVar(value=i18n.t("heat.current_idle"))
         ttk.Label(tab, textvariable=self.heat_var, font=("Segoe UI", 11)).pack(anchor="w")
 
     def _build_reflow_tab(self) -> None:
         tab = ttk.Frame(self.notebook, padding=10)
-        self.notebook.add(tab, text=" 回流焊 ")
+        self.notebook.add(tab, text=i18n.t("tab.reflow"))
 
-        box = ttk.LabelFrame(tab, text="回流曲线", padding=8)
+        box = ttk.LabelFrame(tab, text=i18n.t("reflow.frame"), padding=8)
         box.pack(fill="x")
-        stages = ("预热 PH", "恒温 SK", "回流 RF", "冷却 CL")
+        stages = (i18n.t("reflow.stage_preheat"), i18n.t("reflow.stage_soak"),
+                  i18n.t("reflow.stage_reflow"), i18n.t("reflow.stage_cool"))
         for i, stage in enumerate(stages):
-            ttk.Label(box, text=f"{stage}：").grid(row=i, column=0, sticky="e", padx=(4, 2))
+            ttk.Label(box, text=i18n.t("reflow.stage_label", stage=stage)).grid(
+                row=i, column=0, sticky="e", padx=(4, 2))
             # 每个输入框旁直接写出手册范围，用户不用记
             ttk.Label(box, text=hc.field_range_text(hc.REFLOW_FIELDS[i * 2])).grid(
                 row=i, column=1, sticky="e")
@@ -588,27 +614,29 @@ class Hp20App:
 
         act = ttk.Frame(tab)
         act.pack(fill="x", pady=8)
-        ttk.Button(act, text="写曲线", width=12, command=self._on_write_reflow).pack(side="left")
-        ttk.Button(act, text="重置默认参数", width=14,
+        ttk.Button(act, text=i18n.t("reflow.write"), width=14,
+                   command=self._on_write_reflow).pack(side="left")
+        ttk.Button(act, text=i18n.t("reflow.reset"), width=16,
                    command=self._on_reset_reflow).pack(side="left", padx=6)
-        ttk.Button(act, text="读曲线", width=12, command=self._on_read_reflow).pack(
-            side="left", padx=6)
-        ttk.Button(act, text="停止加热", width=20,
+        ttk.Button(act, text=i18n.t("reflow.read"), width=14,
+                   command=self._on_read_reflow).pack(side="left", padx=6)
+        ttk.Button(act, text=i18n.t("heat.stop"), width=16,
                    command=self._on_stop_heating).pack(side="left", padx=6)
-        self.reflow_var = tk.StringVar(value="当前 -- / W2=----")
+        self.reflow_var = tk.StringVar(value=i18n.t("reflow.current_idle"))
         ttk.Label(act, textvariable=self.reflow_var,
                   font=("Segoe UI", 11, "bold")).pack(side="left", padx=10)
 
     def _build_repair_tab(self) -> None:
         tab = ttk.Frame(self.notebook, padding=10)
-        self.notebook.add(tab, text=" 维修 ")
+        self.notebook.add(tab, text=i18n.t("tab.repair"))
 
-        box = ttk.LabelFrame(tab, text="维修参数", padding=8)
+        box = ttk.LabelFrame(tab, text=i18n.t("repair.frame"), padding=8)
         box.pack(fill="x")
         for i, (name, unit) in enumerate(hc.REPAIR_LABELS):
             col = 0 if i % 2 == 0 else 2
             lo, hi, _u = hc.FIELD_LIMITS[hc.REPAIR_FIELDS[i]]
-            ttk.Label(box, text=f"{name} {lo:g}–{hi:g}{unit}：").grid(
+            ttk.Label(box, text=i18n.t("repair.field_label", name=name,
+                                       lo=f"{lo:g}", hi=f"{hi:g}", unit=unit)).grid(
                 row=i // 2, column=col, sticky="e", padx=(4, 2))
             var = tk.StringVar(value="--")
             self.repair_vars.append(var)
@@ -617,68 +645,70 @@ class Hp20App:
 
         act = ttk.Frame(tab)
         act.pack(fill="x", pady=8)
-        ttk.Button(act, text="写参数", width=12, command=self._on_write_repair).pack(side="left")
-        ttk.Button(act, text="重置默认参数", width=14,
+        ttk.Button(act, text=i18n.t("repair.write"), width=14,
+                   command=self._on_write_repair).pack(side="left")
+        ttk.Button(act, text=i18n.t("repair.reset"), width=16,
                    command=self._on_reset_repair).pack(side="left", padx=6)
-        ttk.Button(act, text="读参数", width=12, command=self._on_read_repair).pack(
-            side="left", padx=6)
-        ttk.Button(act, text="停止加热", width=20,
+        ttk.Button(act, text=i18n.t("repair.read"), width=14,
+                   command=self._on_read_repair).pack(side="left", padx=6)
+        ttk.Button(act, text=i18n.t("heat.stop"), width=16,
                    command=self._on_stop_heating).pack(side="left", padx=6)
-        self.repair_state_var = tk.StringVar(value="当前 --")
+        self.repair_state_var = tk.StringVar(value=i18n.t("repair.current_idle"))
         ttk.Label(act, textvariable=self.repair_state_var,
                   font=("Segoe UI", 11, "bold")).pack(side="left", padx=10)
 
     def _build_device_tab(self) -> None:
         tab = ttk.Frame(self.notebook, padding=10)
-        self.notebook.add(tab, text=" 设备 ")
+        self.notebook.add(tab, text=i18n.t("tab.device"))
         self.device_tab = tab
 
-        info = ttk.LabelFrame(tab, text="识别结果", padding=8)
+        info = ttk.LabelFrame(tab, text=i18n.t("device.ident_frame"), padding=8)
         info.pack(fill="x")
         # grid + weight：窄窗口时不会把内容挤出可视区（P 阶段 bug：设备头行右侧被截断）
         info.columnconfigure(0, weight=1)
-        self.ident_var = tk.StringVar(value="未识别")
+        self.ident_var = tk.StringVar(value=i18n.t("device.not_identified"))
         ttk.Label(info, textvariable=self.ident_var, font=("Segoe UI", 12, "bold"),
                   justify="left").grid(row=0, column=0, sticky="ew")
-        self.ident_detail_var = tk.StringVar(value="设备头 --；GATT 特征 --")
+        self.ident_detail_var = tk.StringVar(value=i18n.t("device.detail_placeholder"))
         self.ident_detail_label = ttk.Label(info, textvariable=self.ident_detail_var,
                                             foreground="#555", justify="left")
         self.ident_detail_label.grid(row=1, column=0, sticky="ew", pady=(2, 0))
-        ttk.Button(info, text="重新识别", command=self._on_identify).grid(
+        ttk.Button(info, text=i18n.t("device.reidentify"), command=self._on_identify).grid(
             row=2, column=0, sticky="w", pady=(6, 0))
         info.bind("<Configure>",
                   lambda e: self._wrap_label(self.ident_detail_label, e.width))
 
-        name = ttk.LabelFrame(tab, text="蓝牙名（固定 20 字节 ASCII）",padding=8)
+        name = ttk.LabelFrame(tab, text=i18n.t("device.name_frame"), padding=8)
         name.pack(fill="x", pady=8)
         self.name_var = tk.StringVar(value="")
         ttk.Entry(name, textvariable=self.name_var, width=26, font=MONO).pack(side="left")
-        ttk.Button(name, text="读取", width=8, command=self._on_read_name).pack(side="left", padx=6)
-        ttk.Button(name, text="写入", width=8, command=self._on_write_name).pack(side="left")
+        ttk.Button(name, text=i18n.t("device.read"), width=8,
+                   command=self._on_read_name).pack(side="left", padx=6)
+        ttk.Button(name, text=i18n.t("device.write"), width=8,
+                   command=self._on_write_name).pack(side="left")
 
-        detail = ttk.LabelFrame(tab, text="诊断详情", padding=8)
+        detail = ttk.LabelFrame(tab, text=i18n.t("device.diag_frame"), padding=8)
         detail.pack(fill="both", expand=True)
         detail.rowconfigure(1, weight=1)
         detail.columnconfigure(0, weight=1)
         dbar = ttk.Frame(detail)
         dbar.grid(row=0, column=0, sticky="ew")
-        ttk.Button(dbar, text="复制全部", width=10,
+        ttk.Button(dbar, text=i18n.t("device.copy_all"), width=11,
                    command=self._copy_debug).pack(side="left")
-        ttk.Button(dbar, text="刷新一次", width=10,
+        ttk.Button(dbar, text=i18n.t("device.refresh_once"), width=11,
                    command=lambda: self._refresh_debug_panel(force=True)).pack(
             side="left", padx=6)
         self._debug_auto = tk.BooleanVar(value=True)
-        ttk.Checkbutton(dbar, text="自动刷新", variable=self._debug_auto,
+        ttk.Checkbutton(dbar, text=i18n.t("device.auto_refresh"), variable=self._debug_auto,
                         command=self._on_debug_auto_toggle).pack(side="left", padx=(2, 6))
-        ttk.Button(dbar, text="清空", width=8,
+        ttk.Button(dbar, text=i18n.t("device.clear"), width=8,
                    command=self._clear_debug).pack(side="left")
-        self.clear_pin_btn = ttk.Button(dbar, text="清除选择", width=10, state="disabled",
-                                       command=self._on_clear_pin)
+        self.clear_pin_btn = ttk.Button(dbar, text=i18n.t("device.clear_pin"), width=12,
+                                       state="disabled", command=self._on_clear_pin)
         self.clear_pin_btn.pack(side="left", padx=6)
-        ttk.Label(dbar, foreground="#888",
-                  text="只读快照：最近发送/接收两帧 + 计数；另可在「原始帧控制台」"
-                       "选中一条 →「解析选中帧」钉成第三段"
-                  ).pack(side="left", padx=6)
+        # 英文提示比中文长：给 wrap 宽度，避免设备页把窗口撑到 1200+ px（小窗口会溢出）
+        ttk.Label(dbar, foreground="#888", text=i18n.t("device.diag_hint"),
+                  wraplength=460, justify="left").pack(side="left", padx=6)
 
         dbox = ttk.Frame(detail)
         dbox.grid(row=1, column=0, sticky="nsew", pady=(6, 0))
@@ -693,28 +723,31 @@ class Hp20App:
 
     def _build_raw_tab(self) -> None:
         tab = ttk.Frame(self.notebook, padding=10)
-        self.notebook.add(tab, text=" 原始帧控制台 ")
+        self.notebook.add(tab, text=i18n.t("tab.raw"))
         self.raw_tab = tab
 
         row = ttk.Frame(tab)
         row.pack(fill="x", pady=(0, 6))
-        ttk.Label(row, text="HEX:").pack(side="left")
+        ttk.Label(row, text=i18n.t("raw.hex")).pack(side="left")
         self.hex_var = tk.StringVar(value=framing.to_hex(hc.frame_realtime()))
         entry = ttk.Entry(row, textvariable=self.hex_var, font=MONO)
         entry.pack(side="left", fill="x", expand=True, padx=6)
         entry.bind("<Return>", lambda _e: self._on_send_hex())
-        ttk.Button(row, text="发送", width=8, command=self._on_send_hex).pack(side="left")
-        ttk.Button(row, text="组帧发送", width=10,
+        ttk.Button(row, text=i18n.t("raw.send"), width=8,
+                   command=self._on_send_hex).pack(side="left")
+        ttk.Button(row, text=i18n.t("raw.build_send"), width=14,
                    command=self._on_build_send).pack(side="left", padx=4)
 
         actions = ttk.Frame(tab)
         actions.pack(fill="x", pady=4)
-        ttk.Button(actions, text="清空日志", command=self._clear_raw).pack(side="left")
-        ttk.Button(actions, text="保存日志", command=self._save_log).pack(side="left", padx=4)
-        self.follow_btn = ttk.Button(actions, text="暂停自动滚动", width=14,
+        ttk.Button(actions, text=i18n.t("raw.clear_log"),
+                   command=self._clear_raw).pack(side="left")
+        ttk.Button(actions, text=i18n.t("raw.save_log"),
+                   command=self._save_log).pack(side="left", padx=4)
+        self.follow_btn = ttk.Button(actions, text=i18n.t("raw.pause_follow"), width=18,
                                      command=self._toggle_follow)
         self.follow_btn.pack(side="left", padx=(12, 4))
-        self.parse_sel_btn = ttk.Button(actions, text="解析选中帧", width=12,
+        self.parse_sel_btn = ttk.Button(actions, text=i18n.t("raw.parse_selected"), width=14,
                                         state="disabled", command=self._on_parse_selected_raw)
         self.parse_sel_btn.pack(side="left", padx=(12, 4))
         self.follow_hint_var = tk.StringVar(value="")
@@ -744,20 +777,19 @@ class Hp20App:
 
     def _build_diag_tab(self) -> None:
         tab = ttk.Frame(self.notebook, padding=10)
-        self.notebook.add(tab, text=" 连接诊断 ")
+        self.notebook.add(tab, text=i18n.t("tab.diag"))
 
         head = ttk.Frame(tab)
         head.pack(fill="x")
-        self.conn_state_var = tk.StringVar(value="未连接")
+        self.conn_state_var = tk.StringVar(value=i18n.t("top.unconnected"))
         ttk.Label(head, textvariable=self.conn_state_var,
                   font=("Segoe UI", 12, "bold")).pack(side="left")
-        ttk.Button(head, text="重新扫描并连接", width=16,
+        ttk.Button(head, text=i18n.t("top.rescan_connect"), width=19,
                    command=self._on_rescan_connect).pack(side="right")
-        ttk.Button(head, text="取消重连", width=10,
+        ttk.Button(head, text=i18n.t("diag.cancel_reconnect"), width=14,
                    command=self._on_cancel_reconnect).pack(side="right", padx=6)
 
-        self.hint_var = tk.StringVar(
-            value="连接不上时看这里：设备未广播最常见原因是正被手机 APP 占用，或已休眠/断电。")
+        self.hint_var = tk.StringVar(value=i18n.t("diag.hint_initial"))
         ttk.Label(tab, textvariable=self.hint_var, foreground="#a05a00",
                   wraplength=980, justify="left").pack(anchor="w", pady=(6, 6))
 
@@ -817,8 +849,9 @@ class Hp20App:
         elif kind == "sys":
             self._log_sys(payload)
         elif kind == "error":
-            self.tip_var.set(f"错误: {payload}")
-            self._log_sys(f"错误: {payload}")
+            text = i18n.t("msg.error", msg=payload)
+            self.tip_var.set(text)
+            self._log_sys(text)
         elif kind == "scan_done":
             self._apply_scan(payload)
         elif kind == "connect_done":
@@ -833,21 +866,22 @@ class Hp20App:
         self.cur_var.set(f"{s.current_temp} {s.unit}")
         self.tgt_var.set(f"{s.target_temp} {s.unit}")
         self.mode_var.set(f"{s.mode_name} · {s.slot_text}")
-        self.diag_var.set(
-            f"供电 {s.supply_text}   输入 {s.voltage_text}   "
-            f"当前功率 {s.power_text}   输出状态 {s.output_state_text}   "
-            f"{s.timer_label} {s.timer_text}")
-        self.heat_var.set(f"当前 {s.current_temp}{s.unit} → 目标 {s.target_temp}{s.unit}，"
-                          f"{s.mode_name}·{s.slot_text}，功率 {s.power_text}，"
-                          f"供电 {s.supply_text} / 输入 {s.voltage_text}")
-        self.reflow_var.set(f"当前 {s.mode_name}·{s.slot_text} / "
-                            f"{s.timer_label} {s.timer_text}")
-        self.repair_state_var.set(f"当前 {s.mode_name}·{s.slot_text} / "
-                                  f"{s.timer_label} {s.timer_text}")
+        self.diag_var.set(i18n.t("monitor.diag_line", supply=s.supply_text,
+                                 voltage=s.voltage_text, power=s.power_text,
+                                 state=s.output_state_text, timer_label=s.timer_label,
+                                 timer_text=s.timer_text))
+        self.heat_var.set(i18n.t("heat.current_line", cur=s.current_temp, unit=s.unit,
+                                 tgt=s.target_temp, mode=s.mode_name, slot=s.slot_text,
+                                 power=s.power_text, supply=s.supply_text,
+                                 voltage=s.voltage_text))
+        mode_line = i18n.t("status.mode_line", mode=s.mode_name, slot=s.slot_text,
+                           timer_label=s.timer_label, timer_text=s.timer_text)
+        self.reflow_var.set(mode_line)
+        self.repair_state_var.set(mode_line)
         self._last_status = s
         pct = hc.bar_power_percent(s)      # 每帧重算；待机帧按 0%（不保留上一帧的值）
         self._power_pct = pct
-        self.power_pct_var.set(f"输出功率占比 {pct:.0f}%")
+        self.power_pct_var.set(i18n.t("monitor.power_pct", pct=pct))
         self._draw_power_bar()
         self.samples.append(chart.Sample(ts=time.time(), temp=s.current_temp,
                                         target=s.target_temp,
@@ -860,7 +894,8 @@ class Hp20App:
         self._chart_dirty = True
         if self.csv is not None:
             self.csv.record(s)
-            self.csv_var.set(f"CSV: {os.path.basename(self.csv.path)} ({self.csv.rows} 行)")
+            self.csv_var.set(i18n.t("monitor.csv_rows", name=os.path.basename(self.csv.path),
+                                    rows=self.csv.rows))
 
     def _apply_params(self, kind: str, values, silent: bool = False) -> None:
         # silent=True：内部补读，只更新控件，不写用户可见提示（否则每秒弹一次提示会把界面拖卡）
@@ -870,33 +905,35 @@ class Hp20App:
                 self._temp_last[f"preset{i}"] = str(v)
             self._update_channel_hint()
             if not silent:
-                self.tip_var.set(f"预设温度: {values}")
+                self.tip_var.set(i18n.t("msg.presets", values=values))
         elif kind == "reflow":
             for i, v in enumerate(values[:8]):
                 self.reflow_vars[i].set(str(v))
             if not silent:
-                self.tip_var.set("回流曲线已读回")
+                self.tip_var.set(i18n.t("msg.reflow_read"))
         elif kind == "repair":
             for i, v in enumerate(values[:8]):
                 self.repair_vars[i].set(str(v))
             if not silent:
-                self.tip_var.set("维修参数已读回")
+                self.tip_var.set(i18n.t("msg.repair_read"))
         elif kind == "name":
             self.name_var.set(str(values))
 
     def _apply_identified(self, info: DeviceInfo) -> None:
         self.identified_ok = info.is_hp20
-        self.ident_var.set(f"{info.device_type}  (0x{info.dev_header:04X})"
-                           + ("" if info.is_hp20 else "  —— 非 HP20！"))
+        self.ident_var.set(i18n.t(
+            "msg.ident_main", type=info.device_type, header=info.dev_header,
+            suffix="" if info.is_hp20 else i18n.t("msg.non_hp20_suffix")))
         chars = "；".join(self.transport.char_summary[:3]) or "--"
-        self.ident_detail_var.set(f"设备头 0x{info.dev_header:04X}；{chars}")
+        self.ident_detail_var.set(i18n.t("msg.ident_detail", header=info.dev_header,
+                                         chars=chars))
         if not info.is_hp20:
-            self.tip_var.set(f"设备 {info.device_type} 不是 HP20，已停止发送命令")
-            self._log_sys(f"非 HP20 设备（0x{info.dev_header:04X}），不再自动发命令")
+            self.tip_var.set(i18n.t("msg.ident_not_hp20_tip", type=info.device_type))
+            self._log_sys(i18n.t("msg.ident_not_hp20_log", header=info.dev_header))
         else:
-            self.tip_var.set(f"识别成功: {info.device_type}")
+            self.tip_var.set(i18n.t("msg.ident_ok", type=info.device_type))
             # 预设要用于「挡位回显」与「自定义目标是否等于预设」，连上就主动读一次
-            self._submit(self.device.read_presets, label="读预设温度")
+            self._submit(self.device.read_presets, label=i18n.t("label.read_presets"))
 
     def _on_conn_event(self, event: ConnectEvent) -> None:
         self.conn_state_var.set(self.conn.state_text())
@@ -904,7 +941,7 @@ class Hp20App:
         if event.kind == EVT_STAGE:
             # 三段式切换立刻反映到状态栏，避免用户以为卡死
             self._connecting = True
-            self._set_link(False, f"连接中 · {event.detail}")
+            self._set_link(False, i18n.t("msg.conn_connecting", detail=event.detail))
         if event.detail:
             self.tip_var.set(f"{event.kind}: {event.detail}")
         if event.kind in ("not_found", "give_up"):
@@ -976,16 +1013,16 @@ class Hp20App:
         """断开/掉线后把一切读数复位，避免把上一帧当成"设备还热着"。"""
         self.cur_var.set("--.-")
         self.tgt_var.set("--.-")
-        self.mode_var.set("未连接")
-        self.diag_var.set("无数据（未连接）")
-        self.heat_var.set("当前: 未连接")
-        self.reflow_var.set("当前 -- / W2=----")
-        self.repair_state_var.set("当前 --")
+        self.mode_var.set(i18n.t("monitor.mode_disconnected"))
+        self.diag_var.set(i18n.t("monitor.diag_nodata"))
+        self.heat_var.set(i18n.t("heat.current_idle"))
+        self.reflow_var.set(i18n.t("reflow.current_idle"))
+        self.repair_state_var.set(i18n.t("repair.current_idle"))
 
     def _reset_power_display(self) -> None:
         """进度条归零（无数据/断开时用），避免把上一帧的占比留在界面上。"""
         self._power_pct = 0.0
-        self.power_pct_var.set("输出功率占比 0%")
+        self.power_pct_var.set(i18n.t("monitor.power_pct", pct=0))
         self._draw_power_bar()
 
     def _start_conn_ticker(self) -> None:
@@ -1045,16 +1082,16 @@ class Hp20App:
 
     def _counts_text(self) -> str:
         st = self.device.stats
-        return (f"TX {st.tx_frames} / RX {st.rx_frames} / 超时 {st.timeouts} / "
-                f"重试 {st.retries} / 忙拒 {st.busy_rejects} / 空应答 {st.empty_acks} / "
-                f"丢帧 {self.device.dropped_frames} / "
-                f"重连 {self._reconnects_ok}/{self._reconnect_tries}（成功/尝试）")
+        return i18n.t("debug.counts", tx=st.tx_frames, rx=st.rx_frames,
+                      timeouts=st.timeouts, retries=st.retries, busy=st.busy_rejects,
+                      empty=st.empty_acks, dropped=self.device.dropped_frames,
+                      reconn_ok=self._reconnects_ok, reconn_tries=self._reconnect_tries)
 
     @staticmethod
     def _debug_block(title: str, where: str, item, placeholder: str) -> list[str]:
         """一段诊断（发送或接收）：标题带方向与时刻；没有数据时用占位文案，不留空白。"""
         if item is None:
-            return [f"{title} ({where}  {placeholder})"]
+            return [i18n.t("debug.block", title=title, where=where, placeholder=placeholder)]
         raw, stamp = item
         return [f"{title} ({where}  {stamp})"] + framediag.render(raw)
 
@@ -1064,10 +1101,11 @@ class Hp20App:
         if item is None:
             return []
         direction, raw, stamp = item
-        where = "TX→设备" if direction == "TX" else "RX←设备"
-        title = f"选中的帧（来自原始帧控制台  {where}  {stamp}）"
+        where = (i18n.t("debug.tx_where") if direction == "TX"
+                 else i18n.t("debug.rx_where"))
+        title = i18n.t("debug.pinned_title", where=where, stamp=stamp)
         if len(raw) < 6:
-            return [title, "  该记录不是完整帧"]
+            return [title, i18n.t("debug.not_complete")]
         return [title] + framediag.render(raw)
 
     def _debug_snapshot(self) -> str:
@@ -1076,10 +1114,12 @@ class Hp20App:
         pinned = self._pinned_lines()
         if pinned:
             lines += pinned + [""]
-        lines += self._debug_block("最近发送", "TX→设备", self._last_tx, "还没有发送过帧")
+        lines += self._debug_block(i18n.t("debug.tx_title"), i18n.t("debug.tx_where"),
+                                   self._last_tx, i18n.t("debug.no_tx"))
         lines.append("")
-        lines += self._debug_block("最近接收", "RX←设备", self._last_rx, "还没有收到过帧")
-        lines += ["", "计数", f"  {self._counts_text()}"]
+        lines += self._debug_block(i18n.t("debug.rx_title"), i18n.t("debug.rx_where"),
+                                   self._last_rx, i18n.t("debug.no_rx"))
+        lines += ["", i18n.t("debug.counts_title"), f"  {self._counts_text()}"]
         return "\n".join(lines)
 
     def _debug_visible(self) -> bool:
@@ -1149,9 +1189,9 @@ class Hp20App:
             self.root.clipboard_clear()
             self.root.clipboard_append(text)
         except Exception as exc:  # noqa: BLE001
-            self.tip_var.set(f"复制失败：{exc}")
+            self.tip_var.set(i18n.t("debug.copy_failed", exc=exc))
             return
-        self.tip_var.set(f"已复制诊断快照（{len(text)} 字符）")
+        self.tip_var.set(i18n.t("debug.copied", n=len(text)))
 
     def _clear_debug(self) -> None:
         self._last_tx = None
@@ -1169,8 +1209,9 @@ class Hp20App:
 
     def _update_follow_ui(self) -> None:
         follow = self.raw_follow
-        self.follow_btn.configure(text="暂停自动滚动" if follow else "恢复自动滚动")
-        self.follow_hint_var.set("" if follow else "已暂停")
+        self.follow_btn.configure(text=i18n.t("raw.pause_follow") if follow
+                                  else i18n.t("raw.resume_follow"))
+        self.follow_hint_var.set("" if follow else i18n.t("raw.paused"))
 
     def _toggle_follow(self) -> None:
         self.raw_follow = not self.raw_follow
@@ -1244,7 +1285,7 @@ class Hp20App:
         lay = chart.layout(width, height)
         samples = chart.viewport(list(self.samples), CHART_WINDOW)
         if len(samples) < 2:
-            canvas.create_text(width / 2, height / 2, text="等待温度数据…",
+            canvas.create_text(width / 2, height / 2, text=i18n.t("chart.waiting"),
                                fill="#888888", font=("Segoe UI", 12))
             return
         # 单图双轴：左轴温度（红）、右轴功率（青），共用 X 轴与同一套网格
@@ -1254,8 +1295,8 @@ class Hp20App:
         st = self._last_status
         supply = f"{st.supply_power_w}W" if st is not None else "--"
         voltage = st.voltage_text if st is not None else "--"
-        self.chart_info_var.set(
-            f"样本 {len(samples)} · 供电 {supply} · 输入 {voltage} · 输出 {last.power}W")
+        self.chart_info_var.set(i18n.t("monitor.chart_info", n=len(samples), supply=supply,
+                                       voltage=voltage, power=last.power))
 
         # 抓取进度条
         canvas.create_rectangle(lay.left, lay.top, lay.right, lay.bottom,
@@ -1273,11 +1314,13 @@ class Hp20App:
             canvas.create_text(lay.right + 6, y, text=f"{val:g}", anchor="w",
                                fill=COLOR_POWER, font=("Segoe UI", 8))
         canvas.create_text(lay.left + 2, lay.top - 8, anchor="w",
-                           text="温度 ℃", fill=COLOR_TEMP, font=("Segoe UI", 8))
+                           text=i18n.t("chart.axis_temp"), fill=COLOR_TEMP,
+                           font=("Segoe UI", 8))
         canvas.create_text(lay.right - 2, lay.top - 8, anchor="e",
-                           text="功率 W", fill=COLOR_POWER, font=("Segoe UI", 8))
+                           text=i18n.t("chart.axis_power"), fill=COLOR_POWER,
+                           font=("Segoe UI", 8))
         canvas.create_text(lay.left + 2, lay.top + 2, anchor="nw",
-                           text="— （红色）温度   -- 目标温度   — （蓝色）功率", fill="#888888",
+                           text=i18n.t("chart.legend"), fill="#888888",
                            font=("Segoe UI", 8))
 
         # X 轴是**真实时间**（不是样本序号）：轮询间隔变了也不会把距离画歪
@@ -1349,9 +1392,9 @@ class Hp20App:
 
     # ------------------------------------------------------------ 扫描/连接
     def _on_scan(self) -> None:
-        self.tip_var.set("扫描中…")
+        self.tip_var.set(i18n.t("msg.scanning"))
         self.scan_btn.configure(state="disabled")
-        self._submit(self.transport.scan, 6.0, label="扫描", event="scan_done",
+        self._submit(self.transport.scan, 6.0, label=i18n.t("label.scan"), event="scan_done",
                      on_error=lambda e: self.scan_btn.configure(state="normal"))
 
     def _apply_scan(self, results: list[ScanResult]) -> None:
@@ -1365,7 +1408,7 @@ class Hp20App:
         self.device_box.configure(values=labels)
         if labels:
             self.device_box.current(0)
-            self.tip_var.set(f"扫描完成，共 {len(labels)} 个设备（未按名字过滤）")
+            self.tip_var.set(i18n.t("msg.scan_done", n=len(labels)))
         else:
             self._show_hint(NOT_BROADCAST_HINT)
 
@@ -1374,7 +1417,7 @@ class Hp20App:
         if 0 <= idx < len(self.scan_results):
             return self.scan_results[idx]
         if self.opts.address:
-            return ScanResult(self.opts.address, "(手动地址)", None, "ble")
+            return ScanResult(self.opts.address, i18n.t("msg.manual_address"), None, "ble")
         return None
 
     def _connect_busy(self) -> bool:
@@ -1389,21 +1432,22 @@ class Hp20App:
             return
         target = self._selected()
         if target is None and not (self.opts.address or self.opts.name):
-            self._show_hint("请先扫描并选择设备（或使用 --address / --name）")
+            self._show_hint(i18n.t("msg.need_select_device"))
             return
         self.conn.address = self.opts.address or (target.address if target else None)
         self.conn.name_hint = self.opts.name
         self._connecting = True
         self._refresh_buttons()
-        self._submit(self.conn.connect, target, label="连接", event="connect_done")
+        self._submit(self.conn.connect, target, label=i18n.t("label.connect"),
+                     event="connect_done")
 
     def _on_rescan_connect(self) -> None:
         if self._connect_busy():
-            self._set_tip("已有连接任务在进行，请先等待或点「取消连接」", warn=True)
+            self._set_tip(i18n.t("msg.busy_conn"), warn=True)
             return
         self._connecting = True                 # 立刻反映到按钮（取消连接）
         self._refresh_buttons()
-        self._submit(self._rescan_connect_job, label="重新扫描并连接",
+        self._submit(self._rescan_connect_job, label=i18n.t("label.rescan_connect"),
                      event="connect_done")
 
     async def _rescan_connect_job(self) -> bool:
@@ -1416,15 +1460,15 @@ class Hp20App:
         else:
             target = pick_unique_candidate(found)   # 不盲连 RSSI 最强的任意设备
         if target is None:
-            self.events.put(("sys", "未自动选择设备：请在下拉框里选中后点「连接」"
-                                    "（或用 --address / --name 启动）"))
+            self.events.put(("sys", i18n.t("msg.no_auto_target")))
             return False
         self.conn.address = self.conn.address or target.address
         return await self.conn.connect(target)
 
     def _on_disconnect(self) -> None:
         self.disconnect_btn.configure(state="disabled")
-        self._submit(self.conn.disconnect, label="断开", event="disconnected")
+        self._submit(self.conn.disconnect, label=i18n.t("label.disconnect"),
+                     event="disconnected")
 
     def _on_cancel_reconnect(self) -> None:
         self._on_cancel_connect()
@@ -1434,24 +1478,25 @@ class Hp20App:
 
         cancel() 必须在 IO 线程里跑（task.cancel() 不是线程安全的），所以走 call_soon。
         """
-        self.tip_var.set("正在取消连接…")
+        self.tip_var.set(i18n.t("msg.cancel_connect"))
         self._stop_conn_ticker()
         self.runner.call_soon(self.conn.cancel)
 
     def _on_identify(self) -> None:
-        self._submit(self.device.identify, label="重新识别")
+        self._submit(self.device.identify, label=i18n.t("label.identify"))
 
     def _auto_connect(self) -> None:
         if self._connect_busy():
-            self._set_tip("已有连接任务在进行，跳过自动连接")
+            self._set_tip(i18n.t("msg.busy_conn_auto"))
             return
         self._connecting = True
         self._refresh_buttons()
-        self._submit(self._auto_connect_job, label="自动连接", event="connect_done")
+        self._submit(self._auto_connect_job, label=i18n.t("label.auto_connect"),
+                     event="connect_done")
 
     async def _auto_connect_job(self) -> bool:
         if self.opts.address:
-            target = ScanResult(self.opts.address, "(命令行地址)", None, "ble")
+            target = ScanResult(self.opts.address, i18n.t("msg.cli_address"), None, "ble")
         elif self.opts.name:
             found = await self.transport.scan(4.0)
             self.events.put(("scan_done", found))
@@ -1462,8 +1507,7 @@ class Hp20App:
             self.events.put(("scan_done", found))
             target = pick_unique_candidate(found)
             if target is None:
-                self.events.put(("sys", "扫描到{0}个设备：请在下拉框里选中后点「连接」"
-                                        "（或用 --address / --name 启动）".format(len(found))))
+                self.events.put(("sys", i18n.t("msg.scanned_n", n=len(found))))
                 return False
         return await self.conn.connect(target)
 
@@ -1472,7 +1516,7 @@ class Hp20App:
         try:
             return int(float(var.get()))
         except (TypeError, ValueError):
-            self.tip_var.set(f"{what} 必须是数字")
+            self.tip_var.set(i18n.t("msg.must_be_number", what=what))
             return None
 
     def _collect(self, variables: list[tk.StringVar], what: str) -> list[int] | None:
@@ -1481,7 +1525,7 @@ class Hp20App:
             try:
                 out.append(int(float(var.get())))
             except (TypeError, ValueError):
-                self.tip_var.set(f"{what} 第 {i + 1} 个值不是数字")
+                self.tip_var.set(i18n.t("msg.item_not_number", what=what, i=i + 1))
                 return None
         return out
 
@@ -1492,43 +1536,48 @@ class Hp20App:
             self._temp_last[key] = str(var.get()).strip()
             return value
         var.set(self._temp_last.get(key, ""))
-        self.tip_var.set(f"{what}：{msg}")
+        self.tip_var.set(i18n.t("msg.invalid", what=what, msg=msg))
         return None
 
     def _on_set_target(self) -> None:
-        value = self._temp_value(self.target_var, "target", "目标温度")
+        value = self._temp_value(self.target_var, "target", i18n.t("what.target"))
         if value is not None:
             self._submit(self.device.set_thermostat, hc.TARGET_INDEX, value,
-                         label=f"设目标温度 {value}℃")
+                         label=i18n.t("label.set_target", value=value))
 
     def _on_write_preset(self, index: int) -> None:
-        value = self._temp_value(self.preset_vars[index], f"preset{index}", f"T{index + 1}")
+        value = self._temp_value(self.preset_vars[index], f"preset{index}",
+                                 i18n.t("what.t_channel", i=index + 1))
         if value is not None:
             self._submit(self.device.set_thermostat, index, value,
-                         label=f"写 T{index + 1} = {value}℃")
+                         label=i18n.t("label.write_preset", index=index + 1, value=value))
 
     def _on_read_presets(self) -> None:
-        self._submit(self.device.read_presets, label="读预设温度")
+        self._submit(self.device.read_presets, label=i18n.t("label.read_presets"))
 
     def _update_channel_hint(self) -> None:
         """回显「当前挡位预设」；勾了自定义目标就提示会用输入框的值。"""
         channel = int(self.channel_var.get())
         preset = self.device._preset_of(channel)
         if self.custom_target_var.get():
-            self.channel_hint_var.set(f"T{channel + 1} 预设 {preset}℃ → 将覆盖为自定义目标")
+            self.channel_hint_var.set(i18n.t("heat.channel_hint_override",
+                                             ch=f"T{channel + 1}", preset=preset))
         else:
-            self.channel_hint_var.set(f"T{channel + 1} 预设 "
-                                      f"{'--' if preset is None else f'{preset}℃'}")
+            self.channel_hint_var.set(i18n.t(
+                "heat.channel_hint", ch=f"T{channel + 1}",
+                preset="--" if preset is None else f"{preset}℃"))
 
     def _on_start_heating(self) -> None:
         channel = int(self.channel_var.get())
         target = None
         if self.custom_target_var.get():
-            target = self._temp_value(self.target_var, "target", "自定义目标温度")
+            target = self._temp_value(self.target_var, "target",
+                                      i18n.t("what.custom_target"))
             if target is None:
                 return
-        label = (f"开始加热 T{channel + 1} @ {target}℃（自定义）" if target is not None
-                 else f"开始加热 T{channel + 1}（挡位预设）")
+        label = (i18n.t("label.start_heating_custom", ch=channel + 1, target=target)
+                 if target is not None
+                 else i18n.t("label.start_heating_preset", ch=channel + 1))
         self._submit(self.device.start_heating, channel, target, label=label,
                      on_done=self._on_heating_sent)
 
@@ -1541,25 +1590,25 @@ class Hp20App:
         必须如实说「已开始，只是自定义目标没下发」，不能笼统报失败（HP-03）。
         """
         if not result:
-            reason = getattr(result, "message", "") or "失败/无应答"
-            self._set_tip(f"开始加热: {reason}")
+            reason = getattr(result, "message", "") or i18n.t("msg.failed_no_reply")
+            self._set_tip(i18n.t("msg.heating_failed", reason=reason))
             return
         if getattr(result, "partial", False):
-            self._set_tip(f"开始加热: {result.message}", warn=True)
+            self._set_tip(i18n.t("msg.heating_partial", msg=result.message), warn=True)
             return
         status = self.device.status
         if not hc.is_heating(status):
-            where = f"（当前：{status.mode_name}）" if status is not None else ""
-            self._set_tip("已下发到设备（注意：设备当前在待机/设置界面，可能不会开始加热；"
-                          f"请先切到加热界面）{where}", warn=True)
+            where = (i18n.t("msg.heating_mode_suffix", mode=status.mode_name)
+                     if status is not None else "")
+            self._set_tip(i18n.t("msg.heating_dispatched_warn", where=where), warn=True)
         else:
-            self._set_tip("开始加热: 成功")
+            self._set_tip(i18n.t("msg.heating_success"))
 
     def _on_stop_heating(self) -> None:
-        self._submit(self.device.stop_heating, label="停止加热")
+        self._submit(self.device.stop_heating, label=i18n.t("label.stop_heating"))
 
     def _on_write_reflow(self) -> None:
-        values = self._collect(self.reflow_vars, "回流曲线")
+        values = self._collect(self.reflow_vars, i18n.t("what.reflow"))
         if values is None:
             return
         ok, msg = hc.validate_fields(values, hc.REFLOW_FIELDS)
@@ -1575,63 +1624,61 @@ class Hp20App:
             return
         if power_msg:
             self.tip_var.set(power_msg)    # 不拦，只提醒
-        self._submit(self.device.write_reflow, values, label="写回流曲线")
+        self._submit(self.device.write_reflow, values, label=i18n.t("label.write_reflow"))
 
     # ------------------------------------------------------------ 重置默认参数
     def _on_reset_reflow(self) -> None:
         if not messagebox.askyesno(
-                "重置默认参数",
-                "把回流曲线写成手册出厂值？\n\n"
-                "预热 150℃/120s，恒温 180℃/90s，回流 260℃/60s，冷却 80℃/300s",
-                parent=self.root):
+                i18n.t("reset.title"), i18n.t("reset.reflow_body"), parent=self.root):
             return
-        self._submit(self._reset_reflow_job, label="重置回流参数")
+        self._submit(self._reset_reflow_job, label=i18n.t("label.reset_reflow"))
 
     def _on_reset_repair(self) -> None:
         if not messagebox.askyesno(
-                "重置默认参数",
-                "把维修参数写成手册出厂值？\n\n"
-                "除胶 100℃/120s，分层 80℃/120s，贴合 80℃/120s，植球 260℃/120s",
-                parent=self.root):
+                i18n.t("reset.title"), i18n.t("reset.repair_body"), parent=self.root):
             return
-        self._submit(self._reset_repair_job, label="重置维修参数")
+        self._submit(self._reset_repair_job, label=i18n.t("label.reset_repair"))
 
     async def _reset_reflow_job(self) -> str:
         return await self._reset_and_verify(hc.REFLOW_DEFAULTS, hc.REFLOW_FIELDS,
                                             self.device.write_reflow,
-                                            self.device.read_reflow, "回流参数")
+                                            self.device.read_reflow,
+                                            i18n.t("reset.reflow_name"))
 
     async def _reset_repair_job(self) -> str:
         return await self._reset_and_verify(hc.REPAIR_DEFAULTS, hc.REPAIR_FIELDS,
                                             self.device.write_repair,
-                                            self.device.read_repair, "维修参数")
+                                            self.device.read_repair,
+                                            i18n.t("reset.repair_name"))
 
     async def _reset_and_verify(self, values, fields, write, read, what: str) -> str:
         """写手册出厂值 -> 读回比对 -> 返回一句给人看的结论（单一行，直接进状态栏）。"""
         values = [int(v) for v in values]
         ok, msg = hc.validate_fields(values, fields)
         if not ok:
-            return f"重置{what}失败：{msg}"
+            return i18n.t("reset.fail_validate", what=what, msg=msg)
         if not await write(values):
-            return f"重置{what}失败：设备无应答"
+            return i18n.t("reset.fail_no_reply", what=what)
         got = await read()
         if got is None:
-            return f"重置{what}：已下发，但读回失败，请检查"
+            return i18n.t("reset.read_failed", what=what)
         got = [int(v) for v in got]
         if got != values:
-            return f"重置{what}：读回不一致，请检查（写入 {values}，读回 {got}）"
-        return f"重置{what}：已重置并读回确认"
+            return i18n.t("reset.mismatch", what=what, written=values, got=got)
+        return i18n.t("reset.ok", what=what)
 
     # ------------------------------------------------------------ 导出折线图
     def _on_save_chart(self) -> None:
         samples = chart.viewport(list(self.samples), CHART_WINDOW)
         if len(samples) < 2:
-            self._set_tip("没有数据可保存：先让设备上报几帧再试", warn=True)
+            self._set_tip(i18n.t("chart.no_data"), warn=True)
             return
         path = filedialog.asksaveasfilename(
-            title="保存折线图", defaultextension=".png", initialdir=default_logs_dir(),
+            title=i18n.t("chart.save_title"), defaultextension=".png",
+            initialdir=default_logs_dir(),
             initialfile=time.strftime("hp20_chart_%Y%m%d_%H%M%S.png"),
-            filetypes=[("PNG 图片", "*.png"), ("SVG 矢量图", "*.svg")])
+            filetypes=[(i18n.t("chart.filetype_png"), "*.png"),
+                       (i18n.t("chart.filetype_svg"), "*.svg")])
         if not path:
             return
         device = self.device.device_name or self.opts.name or "HP20"
@@ -1639,60 +1686,62 @@ class Hp20App:
         self._set_tip(msg, warn=not ok)
 
     def _on_read_reflow(self) -> None:
-        self._submit(self.device.read_reflow, label="读回流曲线")
+        self._submit(self.device.read_reflow, label=i18n.t("label.read_reflow"))
 
     def _on_write_repair(self) -> None:
-        values = self._collect(self.repair_vars, "维修参数")
+        values = self._collect(self.repair_vars, i18n.t("what.repair"))
         if values is None:
             return
         ok, msg = hc.validate_fields(values, hc.REPAIR_FIELDS)
         if not ok:
             self.tip_var.set(msg)
             return
-        self._submit(self.device.write_repair, values, label="写维修参数")
+        self._submit(self.device.write_repair, values, label=i18n.t("label.write_repair"))
 
     def _on_read_repair(self) -> None:
-        self._submit(self.device.read_repair, label="读维修参数")
+        self._submit(self.device.read_repair, label=i18n.t("label.read_repair"))
 
     def _on_read_name(self) -> None:
-        self._submit(self.device.read_name, label="读蓝牙名")
+        self._submit(self.device.read_name, label=i18n.t("label.read_name"))
 
     def _on_write_name(self) -> None:
         name = (self.name_var.get() or "").strip()
         if not name:
-            self.tip_var.set("蓝牙名不能为空")
+            self.tip_var.set(i18n.t("msg.name_empty"))
             return
-        self._submit(self.device.write_name, name, label=f"写蓝牙名 {name}")
+        self._submit(self.device.write_name, name,
+                     label=i18n.t("label.write_name", name=name))
 
     # ------------------------------------------------------------ 原始帧
     def _parse_hex(self, text: str) -> bytes | None:
         clean = text.replace(" ", "").replace(",", "").replace("0x", "").replace("0X", "")
         if not clean or len(clean) % 2:
-            self.tip_var.set("HEX 长度必须是偶数")
+            self.tip_var.set(i18n.t("msg.hex_even"))
             return None
         try:
             return bytes.fromhex(clean)
         except ValueError:
-            self.tip_var.set("HEX 解析失败")
+            self.tip_var.set(i18n.t("msg.hex_bad"))
             return None
 
     def _on_send_hex(self) -> None:
         data = self._parse_hex(self.hex_var.get())
         if data is not None:
-            self._submit(self.device.send_raw, data, label="原始发送")
+            self._submit(self.device.send_raw, data, label=i18n.t("label.raw_send"))
 
     def _on_build_send(self) -> None:
         data = self._parse_hex(self.hex_var.get())
         if data is None:
             return
         if len(data) >= 6 and data[0] in (framing.REQ_HEADER, framing.RESP_HEADER):
-            self._submit(self.device.send_raw, data, label="原始发送")
+            self._submit(self.device.send_raw, data, label=i18n.t("label.raw_send"))
             return
         frame = framing.build_frame(data[0], data[1:],
                                     dev_id=self.opts.dev_id, family=self.opts.family)
         self.hex_var.set(framing.to_hex(frame))
-        self._append_text(f"{_ts()} SYS 组帧: {framing.to_hex(frame)}")
-        self._submit(self.device.send_raw, frame, label="组帧发送")
+        self._append_text(f"{_ts()} SYS " + i18n.t("raw.frame_built",
+                                                   hex=framing.to_hex(frame)))
+        self._submit(self.device.send_raw, frame, label=i18n.t("label.build_send"))
 
     # ------------------------------------------------ 控制台 -> 诊断面板（钉住一条）
     @staticmethod
@@ -1731,7 +1780,7 @@ class Hp20App:
         if btn is not None:
             btn.configure(state="normal" if ok else "disabled")
         if not ok and self._raw_selection_text().strip():
-            self.tip_var.set("请选择一条完整帧")
+            self.tip_var.set(i18n.t("raw.need_frame"))
 
     def _on_raw_click(self, event) -> None:
         """单击一行 = 选中整行；已在同一行内拖选则保留用户的选区。"""
@@ -1753,14 +1802,14 @@ class Hp20App:
         record = self._parse_console_line(
             self.raw_text.get(f"{index} linestart", f"{index} lineend"))
         if record is None:
-            self.tip_var.set("请选择一条完整帧")
+            self.tip_var.set(i18n.t("raw.need_frame"))
             return
         self._pin_raw_frame(*record)
 
     def _on_parse_selected_raw(self) -> None:
         record = self._selected_raw_frame()
         if record is None:
-            self.tip_var.set("请选择一条完整帧")
+            self.tip_var.set(i18n.t("raw.need_frame"))
             self._update_parse_button_state()
             return
         self._pin_raw_frame(*record)
@@ -1773,7 +1822,7 @@ class Hp20App:
             btn.configure(state="normal")
         self.notebook.select(self.device_tab)
         self._refresh_debug_panel(force=True)
-        self.tip_var.set(f"已解析选中的 {direction} 帧（{stamp}）")
+        self.tip_var.set(i18n.t("raw.pinned_tip", direction=direction, stamp=stamp))
 
     def _on_clear_pin(self) -> None:
         self._pinned_frame = None
@@ -1790,20 +1839,20 @@ class Hp20App:
 
     def _save_log(self) -> None:
         path = filedialog.asksaveasfilename(
-            title="保存收发日志", defaultextension=".log",
+            title=i18n.t("raw.save_title"), defaultextension=".log",
             initialdir=default_logs_dir(), initialfile="hp20_frames.log")
         if not path:
             return
         rows = self.logger.save(path)
-        self.tip_var.set(f"已保存 {rows} 行到 {path}")
+        self.tip_var.set(i18n.t("raw.saved", rows=rows, path=path))
 
     def _toggle_csv(self) -> None:
         if self.csv is not None:
             rows = self.csv.close()
-            self.tip_var.set(f"CSV 已保存 {self.csv.path} ({rows} 行)")
+            self.tip_var.set(i18n.t("monitor.csv_saved", path=self.csv.path, rows=rows))
             self.csv = None
-            self.csv_btn.configure(text="开始记录")
-            self.csv_var.set("CSV: 未记录")
+            self.csv_btn.configure(text=i18n.t("monitor.csv_start"))
+            self.csv_var.set(i18n.t("bar.csv_idle"))
             return
         kind = self._csv_kind_key()     # 只认下标 key，不拿中文文案驱动业务分支
         path = self.opts.csv
@@ -1815,8 +1864,8 @@ class Hp20App:
                                 else f"hp20_compact_{stamp}")
         self.csv = make_recorder(kind, path)
         self.csv.on_error = lambda msg: self.events.put(("sys", msg))
-        self.csv_btn.configure(text="停止记录")
-        self.csv_var.set(f"CSV: 记录中 → {os.path.basename(path)}")
+        self.csv_btn.configure(text=i18n.t("monitor.csv_stop"))
+        self.csv_var.set(i18n.t("monitor.csv_recording", name=os.path.basename(path)))
 
     def _csv_kind_key(self) -> str:
         """下拉项的**内部 key**（按序号）：文案改了逻辑也不会跟着错。"""
@@ -1829,30 +1878,30 @@ class Hp20App:
         value = parse_interval(self.poll_var.get(), POLL_MIN_S, POLL_MAX_S)
         if value is None:
             self.poll_var.set(f"{self.device.poll_interval:.3f}")     # 回退到当前生效值
-            self.tip_var.set(f"轮询间隔需在 {POLL_MIN_S:g}~{POLL_MAX_S:g} s 之间，"
-                             f"已回退为 {self.device.poll_interval:.3f}s")
+            self.tip_var.set(i18n.t("msg.poll_range", lo=POLL_MIN_S, hi=POLL_MAX_S,
+                                    cur=self.device.poll_interval))
             return
         self.device.poll_interval = value
         self.runner.call_soon(self.device.rearm_poll)
         self.poll_var.set(f"{value:.3f}")
         self._update_rate_text()
-        self.tip_var.set(f"轮询间隔 {value:.3f}s 已生效")
+        self.tip_var.set(i18n.t("msg.poll_set", v=value))
 
     def _apply_gap(self) -> None:
         value = parse_interval(self.gap_var.get(), GAP_MIN_S, GAP_MAX_S)
         if value is None:
             self.gap_var.set(f"{self.device.write_gap:.3f}")
-            self.tip_var.set(f"写间隔需在 {GAP_MIN_S:g}~{GAP_MAX_S:g} s 之间，"
-                             f"已回退为 {self.device.write_gap:.3f}s")
+            self.tip_var.set(i18n.t("msg.gap_range", lo=GAP_MIN_S, hi=GAP_MAX_S,
+                                    cur=self.device.write_gap))
             return
         self.device.write_gap = value
         self.gap_var.set(f"{value:.3f}")
         self._update_rate_text()
-        self.tip_var.set(f"写间隔 {value:.3f}s 已生效")
+        self.tip_var.set(i18n.t("msg.gap_set", v=value))
 
     def _update_rate_text(self) -> None:
-        self.rate_var.set(f"轮询 {self.device.poll_interval:.3f}s · "
-                          f"写间隔 {self.device.write_gap:.3f}s")
+        self.rate_var.set(i18n.t("bar.rate", poll=self.device.poll_interval,
+                                 gap=self.device.write_gap))
 
     # ------------------------------------------------------------ 提交与等待
     def _submit(self, fn, *args, label: str = "", event: str | None = None,
@@ -1860,7 +1909,7 @@ class Hp20App:
         try:
             fut = self.runner.submit(fn, *args)
         except Exception as exc:  # noqa: BLE001
-            self._handle_event("error", f"{label} 无法提交: {exc}")
+            self._handle_event("error", i18n.t("msg.submit_failed", label=label, exc=exc))
             if on_error:
                 on_error(exc)
             return
@@ -1876,7 +1925,8 @@ class Hp20App:
             try:
                 result = fut.result()
             except Exception as exc:  # noqa: BLE001
-                self._handle_event("error", f"{label or '操作'} 失败: {exc}")
+                self._handle_event("error", i18n.t(
+                    "msg.op_failed", label=label or i18n.t("msg.op_default"), exc=exc))
                 if on_error:
                     on_error(exc)
                 return
@@ -1888,8 +1938,9 @@ class Hp20App:
                 if isinstance(result, str):
                     self._set_tip(result)          # 任务自带结论文案
                 else:
-                    ok = "成功" if result is not False else "失败/无应答"
-                    self._set_tip(f"{label}: {ok}")
+                    ok = (i18n.t("msg.ok") if result is not False
+                          else i18n.t("msg.failed_no_reply"))
+                    self._set_tip(i18n.t("msg.done", label=label, ok=ok))
 
         self.root.after(80, check)
 
@@ -1947,12 +1998,12 @@ class Hp20App:
 
 def run_gui(opts) -> int:
     if tk is None:
-        print(f"未能加载 tkinter: {_TK_ERR}", file=sys.stderr)
+        print(i18n.t("gui.no_tk", err=_TK_ERR), file=sys.stderr)
         return 2
     try:
         root = tk.Tk()
     except Exception as exc:  # noqa: BLE001
-        print(f"无法创建窗口(无图形环境?): {exc}", file=sys.stderr)
+        print(i18n.t("gui.no_display", exc=exc), file=sys.stderr)
         return 2
     app = Hp20App(root, opts)
     app.exit_code = 0
@@ -1962,30 +2013,32 @@ def run_gui(opts) -> int:
 
 # ====================================================================== CLI
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(description="正点原子 HP20 加热台上位机")
-    p.add_argument("--sim", action="store_true", help="使用进程内模拟设备(无需蓝牙)")
-    p.add_argument("--selftest", action="store_true", help="非 GUI 端到端自检, 退出码 0/1")
-    p.add_argument("--smoke", type=float, nargs="?", const=5.0, default=None, metavar="秒",
-                   help="起窗口运行 N 秒后自动关闭并打印结论")
-    p.add_argument("--scan-only", action="store_true", help="只扫描 BLE 设备并打印")
-    p.add_argument("--probe", metavar="地址或名称",
-                   help="无 GUI 的真机只读自检（只读、绝不写；退出码 0/1/2）")
-    p.add_argument("--address", help="直接连接指定 BLE 地址(跳过按名扫描)")
-    p.add_argument("--name", help="按广播名查找设备(子串匹配)")
-    p.add_argument("--csv", help="CSV 记录路径(默认: logs/hp20_curve_*.csv)")
-    p.add_argument("--log", help="收发日志文件(默认仅内存, 可界面另存)")
-    p.add_argument("--gap", type=float, default=hc.WRITE_GAP_S, help="写队列最小间隔秒, 默认 0.015")
+    p = argparse.ArgumentParser(description=i18n.t("cli.description"))
+    p.add_argument("--sim", action="store_true", help=i18n.t("cli.arg.sim"))
+    p.add_argument("--selftest", action="store_true", help=i18n.t("cli.arg.selftest"))
+    p.add_argument("--smoke", type=float, nargs="?", const=5.0, default=None,
+                   metavar=i18n.t("cli.arg.secconds"), help=i18n.t("cli.arg.smoke"))
+    p.add_argument("--scan-only", action="store_true", help=i18n.t("cli.arg.scan_only"))
+    p.add_argument("--probe", metavar=i18n.t("cli.arg.addr_or_name"),
+                   help=i18n.t("cli.arg.probe"))
+    p.add_argument("--address", help=i18n.t("cli.arg.address"))
+    p.add_argument("--name", help=i18n.t("cli.arg.name"))
+    p.add_argument("--csv", help=i18n.t("cli.arg.csv"))
+    p.add_argument("--log", help=i18n.t("cli.arg.log"))
+    p.add_argument("--gap", type=float, default=hc.WRITE_GAP_S,
+                   help=i18n.t("cli.arg.gap"))
     p.add_argument("--timeout", type=float, default=hc.RESPONSE_TIMEOUT_S,
-                   help="命令应答超时秒, 默认 2.0")
-    p.add_argument("--retries", type=int, default=0, help="命令超时重试次数, 默认 0")
+                   help=i18n.t("cli.arg.timeout"))
+    p.add_argument("--retries", type=int, default=0, help=i18n.t("cli.arg.retries"))
     p.add_argument("--connect-retries", type=int, default=hc.RECONNECT_MAX_ATTEMPTS,
-                   help="连接/重连退避重试次数, 默认 4 (间隔 1/2/4/8s)")
+                   help=i18n.t("cli.arg.connect_retries"))
     p.add_argument("--poll", type=float, default=hc.POLL_INTERVAL_S,
-                   help="轮询间隔秒, 默认 0.125")
+                   help=i18n.t("cli.arg.poll"))
     p.add_argument("--dev-id", type=lambda s: int(s, 0), default=hc.DEV_ID,
-                   help="帧内设备 ID, HP20=0x09")
+                   help=i18n.t("cli.arg.dev_id"))
     p.add_argument("--family", type=lambda s: int(s, 0), default=hc.FAMILY,
-                   help="帧内 family, HP20=0x02")
+                   help=i18n.t("cli.arg.family"))
+    p.add_argument("--lang", choices=list(i18n.SUPPORTED), help=i18n.t("cli.arg.lang"))
     return p
 
 

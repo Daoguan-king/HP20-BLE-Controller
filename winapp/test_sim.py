@@ -1,4 +1,6 @@
 """模拟设备：实测命令集、热学行为、阶段推进、状态解码、断链模拟、端到端。"""
+import os
+os.environ.setdefault("HP20_LANG", "zh_CN")  # 测试断言中文文案；固定语言，避免随主机语言漂移
 import asyncio
 import os
 import tempfile

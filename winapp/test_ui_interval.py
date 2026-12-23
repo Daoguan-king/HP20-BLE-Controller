@@ -1,4 +1,6 @@
 """O 阶段：轮询/写间隔输入框（手输不生效的 BUG）+ 主界面文案精简的反向断言。"""
+import os
+os.environ.setdefault("HP20_LANG", "zh_CN")  # 测试断言中文文案；固定语言，避免随主机语言漂移
 import unittest
 
 import atk_hp20 as app_mod

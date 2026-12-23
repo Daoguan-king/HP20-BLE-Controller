@@ -3,6 +3,8 @@
 HP-01：「自定义目标」曾经走 _int_or_none，绕过 40–350℃ 校验，pack_i16(-1)=0xFFFB 原样下发。
 HP-02：断开/掉线只清功率条，大字读数与 diag 保留上一帧，界面会显示"设备还热着"。
 """
+import os
+os.environ.setdefault("HP20_LANG", "zh_CN")  # 测试断言中文文案；固定语言，避免随主机语言漂移
 import unittest
 
 import hp20_commands as hc

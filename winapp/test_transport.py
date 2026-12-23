@@ -1,6 +1,8 @@
 """BLE 特征选择：真机 GATT（fff0/fff1）与 APK 字符串（ff01/ff02/ffff）不同，
 因此这里锁死"按属性挑"的行为，防止以后又退回按 UUID 写死。
 """
+import os
+os.environ.setdefault("HP20_LANG", "zh_CN")  # 测试断言中文文案；固定语言，避免随主机语言漂移
 import unittest
 
 from transport import BleTransport, TransportError

@@ -5,6 +5,8 @@
 校验只活在没人走的代码里。现在设备层只用 frame_*，非法入参必须**在发帧之前**抛异常，
 且控制器上不能出现任何帧。
 """
+import os
+os.environ.setdefault("HP20_LANG", "zh_CN")  # 测试断言中文文案；固定语言，避免随主机语言漂移
 import unittest
 
 import framing

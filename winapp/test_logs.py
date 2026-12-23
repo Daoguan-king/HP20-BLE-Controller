@@ -1,4 +1,6 @@
 """CSV 编码 / 列头 / 简洁格式（含 Excel 乱码回归）。"""
+import os
+os.environ.setdefault("HP20_LANG", "zh_CN")  # 测试断言中文文案；固定语言，避免随主机语言漂移
 import csv
 import os
 import tempfile

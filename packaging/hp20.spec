@@ -22,6 +22,8 @@ _ENTRY_GUI = os.path.join(SPECPATH, "entry_gui.py")
 _ENTRY_CLI = os.path.join(SPECPATH, "entry_cli.py")
 
 datas, binaries, hiddenimports = [], [], []
+# i18n 的 lang 表要进包（运行时从 sys._MEIPASS/lang 读）
+datas.append((os.path.join(_WINAPP, "lang"), "lang"))
 for _pkg in ("bleak", "winrt"):
     _d, _b, _h = collect_all(_pkg)          # 数据 + 二进制(.pyd) + 子模块
     datas += _d

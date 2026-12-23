@@ -4,6 +4,8 @@
 以及面板的节流（≤2 次/秒）、滚动保持、不可见不刷、自动刷新开关、
 以及「原始收发 / W2 = 0x」两个已删块的反向断言。
 """
+import os
+os.environ.setdefault("HP20_LANG", "zh_CN")  # 测试断言中文文案；固定语言，避免随主机语言漂移
 import time
 import unittest
 

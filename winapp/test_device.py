@@ -1,4 +1,6 @@
 """设备层：识别、单命令在途、节流、暂停轮询、超时重试、参数自动刷新。"""
+import os
+os.environ.setdefault("HP20_LANG", "zh_CN")  # 测试断言中文文案；固定语言，避免随主机语言漂移
 import asyncio
 import time
 import unittest

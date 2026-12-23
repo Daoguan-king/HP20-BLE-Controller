@@ -1,4 +1,6 @@
 """命令表与 protocol/hp20_commands.json 逐字节一致性（防漂移）+ 实测语义的状态解码。"""
+import os
+os.environ.setdefault("HP20_LANG", "zh_CN")  # 测试断言中文文案；固定语言，避免随主机语言漂移
 import json
 import pathlib
 import re

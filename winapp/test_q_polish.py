@@ -1,4 +1,6 @@
 """Q 阶段：用户 6 条打磨需求（坐标轴从 0 / 输入校验 / 诊断面板 / 可取消连接 / 中文表头）。"""
+import os
+os.environ.setdefault("HP20_LANG", "zh_CN")  # 测试断言中文文案；固定语言，避免随主机语言漂移
 import asyncio
 import time
 import unittest

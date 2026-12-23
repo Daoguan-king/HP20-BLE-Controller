@@ -10,6 +10,8 @@ import time
 from collections import deque
 from dataclasses import dataclass
 
+import i18n
+
 ENCODING = "utf-8-sig"      # 带 BOM，Excel 才不会把中文按 GBK 解成乱码
 
 
@@ -41,7 +43,7 @@ def legacy_logs_hint(new_dir: str, cwd: str | None = None) -> str | None:
         return None
     if not any(name.lower().endswith(".csv") for name in names):
         return None
-    return f"发现旧日志目录 {old}，新日志写入 {new_dir}"
+    return i18n.t("log.legacy", old=old, new=new_dir)
 
 
 def _now_iso() -> str:
@@ -93,7 +95,7 @@ class FrameLogger:
         if self._reported:
             return                    # 只提示一次，避免每帧刷屏
         self._reported = True
-        self.last_error = f"收发日志写盘失败（采集继续，后续行继续尝试）：{exc}"
+        self.last_error = i18n.t("log.write_fail", exc=exc)
         cb = self.on_error
         if cb is not None:
             cb(self.last_error)
@@ -114,12 +116,15 @@ class FrameLogger:
 # timer_text = 加热时间/休眠倒计时（设备剩余秒数 MM:SS / OFF）；w2_raw 保原值
 # 帧里没有风扇信息（W2 bit13 已证伪），所以没有 fan 列
 # 表头中文化（仿手机 APP 的叫法）；**列序与数值完全不变**，只改文字
-CSV_HEADER = ("时间", "ISO时间", "当前温度(℃)", "目标温度(℃)", "输出功率(W)", "供电功率(W)",
-              "功率占比(%)", "输入电压(0.1V)", "模式", "模式名", "挡位", "输出状态",
-              "W2原始", "计时")
+CSV_HEADER = tuple(i18n.t(k) for k in (
+    "csv.col.time", "csv.col.iso", "csv.col.cur_temp", "csv.col.tgt_temp",
+    "csv.col.power", "csv.col.supply", "csv.col.pct", "csv.col.voltage",
+    "csv.col.mode", "csv.col.mode_name", "csv.col.channel", "csv.col.output_state",
+    "csv.col.w2", "csv.col.timer"))
 
 # 简洁 CSV：对齐手机 APP 的三列，方便直接对照
-COMPACT_HEADER = ("时间", "V(℃)", "A(W)")
+COMPACT_HEADER = tuple(i18n.t(k) for k in (
+    "csv.col.compact_time", "csv.col.compact_v", "csv.col.compact_a"))
 
 
 def _elapsed_text(seconds: float) -> str:
@@ -175,7 +180,7 @@ class CsvRecorder:
         if self._reported:
             return
         self._reported = True
-        self.last_error = f"CSV 写盘失败（采集继续，后续行继续尝试）：{exc}"
+        self.last_error = i18n.t("log.csv_write_fail", exc=exc)
         cb = self.on_error
         if cb is not None:
             cb(self.last_error)
