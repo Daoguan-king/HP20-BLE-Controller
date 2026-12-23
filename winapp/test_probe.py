@@ -2,11 +2,13 @@
 import os
 os.environ.setdefault("HP20_LANG", "zh_CN")  # 测试断言中文文案；固定语言，避免随主机语言漂移
 import asyncio
+import re
 import unittest
 
 import atk_hp20 as app_mod
 import framing
 import hp20_commands as hc
+import i18n
 from sim_device import SimTransport
 
 READ_ONLY_CMDS = {hc.CMD_IDENTIFY, hc.CMD_GET_THERMOSTAT, hc.CMD_GET_REFLOW,
@@ -94,6 +96,28 @@ class TestProbeNotConnected(ProbeCase):
         self.assertIn("设备未广播", text)
         self.assertIn("退出码 2", text)
         self.assertFalse(WRITE_CMDS & set(transport.cmds))
+
+
+class TestProbeEnglish(ProbeCase):
+    """--probe 的文案也走 i18n：切到英文后整段输出不应残留中文。"""
+
+    async def asyncSetUp(self):
+        self._state = dict(i18n._state)
+
+    async def asyncTearDown(self):
+        i18n._state.clear()
+        i18n._state.update(self._state)
+        app_mod._refresh_module_texts()
+
+    async def test_english_output_has_no_cjk(self):
+        i18n.init("en")
+        app_mod._refresh_module_texts()
+        code, lines, _t = await self.run_probe()
+        text = chr(10).join(lines)
+        self.assertEqual(code, 0, text)
+        self.assertIsNone(re.search("[一-龥]", text), text)
+        self.assertIn("read-only probe", text)
+        self.assertIn("Read-only:", text)
 
 
 if __name__ == "__main__":

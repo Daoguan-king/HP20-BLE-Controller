@@ -68,8 +68,9 @@ class DeviceStats:
     stale_replies: int = 0      # S2：被丢弃的迟到应答数（不进 __str__，避免改日志格式）
 
     def __str__(self) -> str:
-        return (f"TX {self.tx_frames} / RX {self.rx_frames} / 超时 {self.timeouts} / "
-                f"重试 {self.retries} / 忙拒 {self.busy_rejects} / 空应答 {self.empty_acks}")
+        return i18n.t("devstats.line", tx=self.tx_frames, rx=self.rx_frames,
+                      timeouts=self.timeouts, retries=self.retries,
+                      busy=self.busy_rejects, empty=self.empty_acks)
 
 
 class Hp20Device:

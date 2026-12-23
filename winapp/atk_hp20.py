@@ -266,57 +266,59 @@ async def _probe_async(opts, transport=None, emit=print,
     manager = ConnectionManager(transport, device, address=address, name_hint=name_hint,
                                 max_retries=opts.connect_retries)
     started = time.monotonic()
-    emit(f"=== HP20 只读探测：{target} ===")
+    emit(i18n.t("probe.title", target=target))
     try:
         if not await manager.connect():
             # 退出码语义不变：连上了但识别失败/型号不对 = 1（有设备但异常），
             # 链路根本没连上 = 2（CI 可当跳过）。
             if device.open_failure == "not_hp20" and device.info is not None:
-                emit(f"识别：{device.info.device_type}  "
-                     f"dev_header=0x{device.info.dev_header:04X}")
-                emit(f"设备不是 HP20（{device.info.device_type}），停止探测")
+                emit(i18n.t("probe.identify_short", type=device.info.device_type,
+                            header=device.info.dev_header))
+                emit(i18n.t("probe.not_hp20", type=device.info.device_type))
                 return 1
             if device.open_failure == "no_reply":
-                emit("识别：无应答")
+                emit(i18n.t("probe.no_reply"))
                 return 1
-            emit(f"连接失败：{manager.last_error or '未知原因'}")
+            emit(i18n.t("probe.connect_failed",
+                        reason=manager.last_error or i18n.t("probe.unknown_reason")))
             emit(NOT_BROADCAST_HINT)
-            emit("退出码 2 = 未连上设备（CI 可当作跳过）")
+            emit(i18n.t("probe.exit_code_2"))
             return 2
         info = device.info
         if info is None:
-            emit("识别：无应答")
+            emit(i18n.t("probe.no_reply"))
             return 1
-        emit(f"设备地址：{manager.last_address or target}   "
-             f"连接耗时：{time.monotonic() - started:.1f}s")
-        emit(f"识别：{info.device_type}  dev_header=0x{info.dev_header:04X}"
-             f"  polling={device.polling}")
+        emit(i18n.t("probe.target_line", address=manager.last_address or target,
+                    elapsed=time.monotonic() - started))
+        emit(i18n.t("probe.identify_line", type=info.device_type,
+                    header=info.dev_header, polling=device.polling))
         if not info.is_hp20:
-            emit(f"设备不是 HP20（{info.device_type}），停止探测")
+            emit(i18n.t("probe.not_hp20", type=info.device_type))
             return 1
         ok = True
         presets = await device.read_presets()
-        emit(f"预设 T1..T4：{presets}")
+        emit(i18n.t("probe.presets", presets=presets))
         ok &= presets is not None
         reflow = await device.read_reflow()
-        emit(f"回流曲线：{reflow}")
+        emit(i18n.t("probe.reflow", reflow=reflow))
         ok &= reflow is not None
         repair = await device.read_repair()
-        emit(f"维修参数：{repair}")
+        emit(i18n.t("probe.repair", repair=repair))
         ok &= repair is not None
         dev_name = await device.read_name()
-        emit(f"设备名：{dev_name!r}")
+        emit(i18n.t("probe.dev_name", name=repr(dev_name)))
         ok &= dev_name is not None
         status = await _wait_first_status(device, status_timeout)
         # 说明：状态可能来自已缓存的上一帧（轮询在 read_name 之前就已到），
         # 所以不能拿"最后一条 RX"当状态帧 —— 必须是最后一条 cmd==0x0A 的帧。
         if status is None:
-            emit(f"状态帧：{status_timeout:g}s 内没收到（轮询未生效？）")
+            emit(i18n.t("probe.status_timeout", timeout=status_timeout))
             return 1
         raw = _last_frame_of_cmd(rx, hc.CMD_REALTIME)
-        emit(f"状态帧：RX {framing.to_hex(raw)} => {status.summary()}")
-        emit("（本命令只读：只发 0x00/0x04/0x07/0x0C/0x09/0x0A，不写任何参数）")
-        emit(f"总耗时：{time.monotonic() - started:.1f}s")
+        emit(i18n.t("probe.status_line", raw=framing.to_hex(raw),
+                    summary=status.summary()))
+        emit(i18n.t("probe.read_only_note"))
+        emit(i18n.t("probe.total_time", elapsed=time.monotonic() - started))
         return 0 if ok else 1
     finally:
         try:
@@ -410,7 +412,7 @@ class Hp20App:
         self.root.title(f"{APP_TITLE}  [{self.transport.describe()}]")
         self.root.geometry("1180x880")
 
-        top = ttk.Frame(self.root, padding=(8, 6))
+        top = ttk.Frame(self.root, padding=(8, 6, 8, 2))
         top.pack(fill="x")
         ttk.Label(top, text=i18n.t("top.device")).pack(side="left")
         self.device_var = tk.StringVar()
@@ -441,10 +443,17 @@ class Hp20App:
         self.lang_box.pack(side="right")
         self.lang_box.bind("<<ComboboxSelected>>", lambda _e: self._on_language_selected())
         ttk.Label(top, text=i18n.t("top.language")).pack(side="right", padx=(12, 4))
-        # 连接进度标签**最后** pack：连接中进度文案很长时由它自己让位（截断），
-        # 不能把右上角的语言下拉或按钮挤没。
-        self.link_label = ttk.Label(top, textvariable=self.link_var)
-        self.link_label.pack(side="left", padx=10)
+        # 连接状态/进度单独占一行（通栏）：连接中的进度文案带阶段 + 设备名/地址，
+        # 中英文都很长，挤在顶栏同一行会被截断。窗口变窄时按宽度换行而不是丢字。
+        self.status_row = ttk.Frame(self.root, padding=(14, 0, 14, 4))
+        self.status_row.pack(fill="x")
+        self.link_label = ttk.Label(self.status_row, textvariable=self.link_var,
+                                    anchor="w", justify="left")
+        self.link_label.pack(fill="x")
+        # 行内两侧 padding 共 28px：换行宽度取行宽 - 32，保证标签拿到的宽度内能放下整行
+        self.status_row.bind(
+            "<Configure>",
+            lambda e: self.link_label.configure(wraplength=max(200, e.width - 32)))
 
         self.notebook = ttk.Notebook(self.root)
         self.notebook.pack(fill="both", expand=True, padx=8, pady=(0, 4))
@@ -2118,7 +2127,7 @@ class Hp20App:
             print(f"SMOKE last_sample temp={last.temp} target={last.target} "
                   f"power={last.power} w2=0x{last.w2:04X}")
         ok = self.sample_count > 0 and self.rx_count > 0 and self.identified_ok is True
-        print(f"SMOKE {'OK' if ok else 'FAIL'} — 窗口已创建并运行 {self.opts.smoke:g}s")
+        print(i18n.t("smoke.done", status="OK" if ok else "FAIL", seconds=self.opts.smoke))
         self._on_close(exit_code=0 if ok else 1)
 
     def _on_close(self, exit_code: int | None = None) -> None:
@@ -2202,14 +2211,15 @@ def _scan_only(opts) -> int:
         try:
             found = await transport.scan(6.0)
         except Exception as exc:  # noqa: BLE001
-            print(f"扫描失败: {exc}", file=sys.stderr)
+            print(i18n.t("scan.failed", exc=exc), file=sys.stderr)
             return 2
-        print(f"发现 {len(found)} 个设备 ({transport.describe()}):")
-        print(f"  {'地址':<20} {'名称':<26} {'RSSI':>8}  广播服务")
+        print(i18n.t("scan.found", n=len(found), desc=transport.describe()))
+        print(f"  {i18n.t('scan.col_addr'):<20} {i18n.t('scan.col_name'):<26} "
+              f"{i18n.t('scan.col_rssi'):>8}  {i18n.t('scan.col_detail')}")
         for r in found:
             print(f"  {r.address:<20} {r.name:<26} {str(r.rssi) + ' dBm':>8}  {r.detail}")
-        print("\n提示: 型号靠 cmd 0x00 握手应答判定（HP20 = payload 09 02），不靠蓝牙名；")
-        print("     直连: python atk_hp20.py --address <地址>   按名: --name HP20")
+        print(i18n.t("scan.hint"))
+        pass
         if not found:
             print("\n" + NOT_BROADCAST_HINT)
         return 0

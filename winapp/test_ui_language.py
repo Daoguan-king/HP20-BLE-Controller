@@ -137,6 +137,27 @@ class TestGuiLanguageSwitch(unittest.TestCase):
         self.assertEqual(hc.MODE_NAMES[hc.MODE_HEATING], "加热")
         self.assertIn("加热", "\n".join(framediag.render(raw)))
 
+    def test_connection_progress_is_not_clipped(self):
+        """连接进度文案（含设备名/阶段/地址）不能像以前那样在顶栏里被截断。"""
+        long_text = {
+            "zh_CN": "①按地址查找并连接成功 HP20 模拟加热台 (AA:BB:CC:DD:EE:FF) … 12s",
+            "en": "① Found and connected by address HP20 simulated heater (AA:BB:CC:DD:EE:FF) … 12s",
+        }
+        for lang in ("zh_CN", "en"):
+            self._choose(lang)
+            self.app.link_var.set(long_text[lang])
+            self.root.update()
+            label = self.app.link_label
+            self.assertIsNot(label.master, self.app.device_box.master,
+                             "连接进度不该挤在顶栏那一行里")
+            self.assertGreaterEqual(label.winfo_width(), self.root.winfo_width() - 60,
+                                    "状态行应占满整行宽度")
+            wrap = int(str(label.cget("wraplength")))
+            self.assertLessEqual(wrap, label.winfo_width() + 2,
+                                 "换行宽度必须落在标签实际宽度内，否则仍会被截断")
+            self.assertGreaterEqual(label.winfo_height() + 2, label.winfo_reqheight(),
+                                    "换行后的高度要放得下全部文字")
+
     def test_diag_cancel_button_fits_english(self):
         self._choose("en")
         found = []
